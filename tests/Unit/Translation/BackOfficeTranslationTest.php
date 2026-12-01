@@ -18,8 +18,11 @@ use BackOfficeDefaultTwigBundle\Controller\Company\CompanyBuyerController;
 use BackOfficeDefaultTwigBundle\Controller\Company\CompanyController;
 use BackOfficeDefaultTwigBundle\Controller\Company\CompanyRoleController;
 use BackOfficeDefaultTwigBundle\Controller\Configuration\CustomerGroupController;
+use BackOfficeDefaultTwigBundle\Controller\Credit\TradeTermsAssignmentController;
+use BackOfficeDefaultTwigBundle\Controller\Credit\TradeTermsController;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFailureMessage;
 use BackOfficeDefaultTwigBundle\Service\Company\CompanyWriteGate;
+use BackOfficeDefaultTwigBundle\Service\Credit\CreditWriteGate;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Finder\Finder;
@@ -46,25 +49,25 @@ final class BackOfficeTranslationTest extends TestCase
 
     /** The texts each catalogue lacks, as measured when it was last changed. */
     private const KNOWN_GAPS = [
-        'ar_SA' => 2267,
-        'cs_CZ' => 2120,
-        'de_DE' => 2107,
-        'el_GR' => 2267,
-        'es_ES' => 2049,
-        'fa_IR' => 2267,
-        'he_IL' => 2267,
-        'hu_HU' => 2267,
-        'id_ID' => 2267,
-        'it_IT' => 2049,
-        'nl_NL' => 2120,
-        'pl_PL' => 2267,
-        'pt_BR' => 2267,
-        'pt_PT' => 2267,
-        'ru_RU' => 2120,
-        'sk_SK' => 2267,
-        'tr_TR' => 2267,
-        'uk_UA' => 2267,
-        'zh_CN' => 2267,
+        'ar_SA' => 2335,
+        'cs_CZ' => 2188,
+        'de_DE' => 2175,
+        'el_GR' => 2335,
+        'es_ES' => 2117,
+        'fa_IR' => 2335,
+        'he_IL' => 2335,
+        'hu_HU' => 2335,
+        'id_ID' => 2335,
+        'it_IT' => 2117,
+        'nl_NL' => 2188,
+        'pl_PL' => 2335,
+        'pt_BR' => 2335,
+        'pt_PT' => 2335,
+        'ru_RU' => 2188,
+        'sk_SK' => 2335,
+        'tr_TR' => 2335,
+        'uk_UA' => 2335,
+        'zh_CN' => 2335,
     ];
 
     #[DataProvider('catalogues')]
@@ -189,6 +192,32 @@ final class BackOfficeTranslationTest extends TestCase
             'Role saved.',
             'Role deleted.',
             ...array_values(CompanyPermission::labels()),
+        ]));
+    }
+
+    /**
+     * The credit screens (trade terms, customer account, settlements, due payments): the names of the
+     * actions their controllers pass to the gate, the messages the gate shows once an action went
+     * through, and the refusals worded from a variable, which the reading of the sources does not see.
+     * French is complete; the other catalogues are counted by KNOWN_GAPS, as for every text.
+     */
+    public function testTheTextsOfTheCreditScreensNamedApartAreInFrench(): void
+    {
+        self::assertSame([], self::missingFrom('fr_FR', [
+            CreditWriteGate::GENERIC_FAILURE,
+            TradeTermsController::CREATION_LABEL,
+            TradeTermsController::UPDATE_LABEL,
+            TradeTermsController::DELETION_LABEL,
+            TradeTermsAssignmentController::GROUPS_LABEL,
+            TradeTermsAssignmentController::CUSTOMER_LABEL,
+            TradeTermsAssignmentController::COMPANY_LABEL,
+            TradeTermsAssignmentController::REMOVAL_LABEL,
+            'Trade terms created.',
+            'Trade terms saved.',
+            'Trade terms deleted.',
+            'Company added.',
+            'The credit limit is an amount, zero or more.',
+            'The free delivery threshold is an amount, zero or more.',
         ]));
     }
 
