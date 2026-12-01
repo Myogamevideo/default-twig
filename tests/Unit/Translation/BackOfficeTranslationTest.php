@@ -18,6 +18,7 @@ use BackOfficeDefaultTwigBundle\Controller\Company\CompanyBuyerController;
 use BackOfficeDefaultTwigBundle\Controller\Company\CompanyController;
 use BackOfficeDefaultTwigBundle\Controller\Company\CompanyRoleController;
 use BackOfficeDefaultTwigBundle\Controller\Configuration\CustomerGroupController;
+use BackOfficeDefaultTwigBundle\Controller\Credit\CustomerAccountController;
 use BackOfficeDefaultTwigBundle\Controller\Credit\TradeTermsAssignmentController;
 use BackOfficeDefaultTwigBundle\Controller\Credit\TradeTermsController;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFailureMessage;
@@ -49,25 +50,25 @@ final class BackOfficeTranslationTest extends TestCase
 
     /** The texts each catalogue lacks, as measured when it was last changed. */
     private const KNOWN_GAPS = [
-        'ar_SA' => 2335,
-        'cs_CZ' => 2188,
-        'de_DE' => 2175,
-        'el_GR' => 2335,
-        'es_ES' => 2117,
-        'fa_IR' => 2335,
-        'he_IL' => 2335,
-        'hu_HU' => 2335,
-        'id_ID' => 2335,
-        'it_IT' => 2117,
-        'nl_NL' => 2188,
-        'pl_PL' => 2335,
-        'pt_BR' => 2335,
-        'pt_PT' => 2335,
-        'ru_RU' => 2188,
-        'sk_SK' => 2335,
-        'tr_TR' => 2335,
-        'uk_UA' => 2335,
-        'zh_CN' => 2335,
+        'ar_SA' => 2374,
+        'cs_CZ' => 2227,
+        'de_DE' => 2214,
+        'el_GR' => 2374,
+        'es_ES' => 2156,
+        'fa_IR' => 2374,
+        'he_IL' => 2374,
+        'hu_HU' => 2374,
+        'id_ID' => 2374,
+        'it_IT' => 2156,
+        'nl_NL' => 2227,
+        'pl_PL' => 2374,
+        'pt_BR' => 2374,
+        'pt_PT' => 2374,
+        'ru_RU' => 2227,
+        'sk_SK' => 2374,
+        'tr_TR' => 2374,
+        'uk_UA' => 2374,
+        'zh_CN' => 2374,
     ];
 
     #[DataProvider('catalogues')]
@@ -212,6 +213,14 @@ final class BackOfficeTranslationTest extends TestCase
             TradeTermsAssignmentController::CUSTOMER_LABEL,
             TradeTermsAssignmentController::COMPANY_LABEL,
             TradeTermsAssignmentController::REMOVAL_LABEL,
+            CustomerAccountController::BLOCK_LABEL,
+            CustomerAccountController::UNBLOCK_LABEL,
+            CustomerAccountController::OVERRIDE_LABEL,
+            CustomerAccountController::REVOKE_LABEL,
+            'Account blocked.',
+            'Account unblocked.',
+            'One-off overrun allowed.',
+            'One-off overrun revoked.',
             'Trade terms created.',
             'Trade terms saved.',
             'Trade terms deleted.',
