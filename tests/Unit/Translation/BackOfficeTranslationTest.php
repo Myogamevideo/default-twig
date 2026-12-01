@@ -19,6 +19,7 @@ use BackOfficeDefaultTwigBundle\Controller\Company\CompanyController;
 use BackOfficeDefaultTwigBundle\Controller\Company\CompanyRoleController;
 use BackOfficeDefaultTwigBundle\Controller\Configuration\CustomerGroupController;
 use BackOfficeDefaultTwigBundle\Controller\Credit\CustomerAccountController;
+use BackOfficeDefaultTwigBundle\Controller\Credit\SettlementController;
 use BackOfficeDefaultTwigBundle\Controller\Credit\TradeTermsAssignmentController;
 use BackOfficeDefaultTwigBundle\Controller\Credit\TradeTermsController;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFailureMessage;
@@ -50,25 +51,25 @@ final class BackOfficeTranslationTest extends TestCase
 
     /** The texts each catalogue lacks, as measured when it was last changed. */
     private const KNOWN_GAPS = [
-        'ar_SA' => 2374,
-        'cs_CZ' => 2227,
-        'de_DE' => 2214,
-        'el_GR' => 2374,
-        'es_ES' => 2156,
-        'fa_IR' => 2374,
-        'he_IL' => 2374,
-        'hu_HU' => 2374,
-        'id_ID' => 2374,
-        'it_IT' => 2156,
-        'nl_NL' => 2227,
-        'pl_PL' => 2374,
-        'pt_BR' => 2374,
-        'pt_PT' => 2374,
-        'ru_RU' => 2227,
-        'sk_SK' => 2374,
-        'tr_TR' => 2374,
-        'uk_UA' => 2374,
-        'zh_CN' => 2374,
+        'ar_SA' => 2385,
+        'cs_CZ' => 2238,
+        'de_DE' => 2225,
+        'el_GR' => 2385,
+        'es_ES' => 2167,
+        'fa_IR' => 2385,
+        'he_IL' => 2385,
+        'hu_HU' => 2385,
+        'id_ID' => 2385,
+        'it_IT' => 2167,
+        'nl_NL' => 2238,
+        'pl_PL' => 2385,
+        'pt_BR' => 2385,
+        'pt_PT' => 2385,
+        'ru_RU' => 2238,
+        'sk_SK' => 2385,
+        'tr_TR' => 2385,
+        'uk_UA' => 2385,
+        'zh_CN' => 2385,
     ];
 
     #[DataProvider('catalogues')]
@@ -221,6 +222,10 @@ final class BackOfficeTranslationTest extends TestCase
             'Account unblocked.',
             'One-off overrun allowed.',
             'One-off overrun revoked.',
+            SettlementController::RECORD_LABEL,
+            SettlementController::CANCEL_LABEL,
+            'Settlement entered.',
+            'Settlement cancelled.',
             'Trade terms created.',
             'Trade terms saved.',
             'Trade terms deleted.',
