@@ -856,6 +856,7 @@ final class ProductAdvancedController
         $preorderLimits = $form->all('preorder_limit');
         $restockDates = $form->all('restock_date');
         $lowStockThresholds = $form->all('low_stock_threshold');
+        $purchasePrices = $form->all('purchase_price');
         $combinationIds = $this->combinationIdsOf($product);
         $saved = [];
 
@@ -876,6 +877,7 @@ final class ProductAdvancedController
                 self::onLineOf($preorderLimits, $place, $pseId),
                 self::onLineOf($restockDates, $place, $pseId),
                 self::onLineOf($lowStockThresholds, $place, $pseId),
+                self::onLineOf($purchasePrices, $place, $pseId),
             );
             if (!$stockSettings->isValid()) {
                 $invalidStockSettings[] = $this->referenceOf($reference, $pseId);
