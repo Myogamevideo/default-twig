@@ -41,30 +41,27 @@ final class BackOfficeTranslationTest extends TestCase
         '#^src/(Controller|Service/Admin)/(.+/)?(DataTransfer|BackgroundJobs)/.+\\.php$#',
     ];
 
-    /** Words a front office theme translates in the shared `messages` domain. */
-    private const FRONT_WORDS = ['Register'];
-
     /** The texts each catalogue lacks, as measured when it was last changed. */
     private const KNOWN_GAPS = [
-        'ar_SA' => 2305,
-        'cs_CZ' => 2158,
-        'de_DE' => 2145,
-        'el_GR' => 2305,
-        'es_ES' => 2087,
-        'fa_IR' => 2305,
-        'he_IL' => 2305,
-        'hu_HU' => 2305,
-        'id_ID' => 2305,
-        'it_IT' => 2087,
-        'nl_NL' => 2158,
-        'pl_PL' => 2305,
-        'pt_BR' => 2305,
-        'pt_PT' => 2305,
-        'ru_RU' => 2158,
-        'sk_SK' => 2305,
-        'tr_TR' => 2305,
-        'uk_UA' => 2305,
-        'zh_CN' => 2305,
+        'ar_SA' => 2339,
+        'cs_CZ' => 2192,
+        'de_DE' => 2179,
+        'el_GR' => 2339,
+        'es_ES' => 2121,
+        'fa_IR' => 2339,
+        'he_IL' => 2339,
+        'hu_HU' => 2339,
+        'id_ID' => 2339,
+        'it_IT' => 2121,
+        'nl_NL' => 2192,
+        'pl_PL' => 2339,
+        'pt_BR' => 2339,
+        'pt_PT' => 2339,
+        'ru_RU' => 2192,
+        'sk_SK' => 2339,
+        'tr_TR' => 2339,
+        'uk_UA' => 2339,
+        'zh_CN' => 2339,
     ];
 
     #[DataProvider('catalogues')]
@@ -73,9 +70,9 @@ final class BackOfficeTranslationTest extends TestCase
         $missing = self::missingFrom($locale, self::texts());
         $known = self::KNOWN_GAPS[$locale] ?? 0;
 
-        self::assertLessThanOrEqual($known, \count($missing), 'Missing from messages.'.$locale.'.php:'."\n".implode("\n", $missing));
+        self::assertLessThanOrEqual($known, \count($missing), 'Missing from backoffice.'.$locale.'.php:'."\n".implode("\n", $missing));
         // A catalogue that got more complete keeps its gain: the count goes down with it.
-        self::assertGreaterThanOrEqual($known, \count($missing), \sprintf('messages.%s.php now lacks %d texts: lower KNOWN_GAPS[\'%s\'] to it.', $locale, \count($missing), $locale));
+        self::assertGreaterThanOrEqual($known, \count($missing), \sprintf('backoffice.%s.php now lacks %d texts: lower KNOWN_GAPS[\'%s\'] to it.', $locale, \count($missing), $locale));
     }
 
     /**
@@ -86,7 +83,7 @@ final class BackOfficeTranslationTest extends TestCase
     {
         $twice = [];
 
-        foreach (glob(self::root().'/translations/messages.*.php') ?: [] as $catalogue) {
+        foreach (glob(self::root().'/translations/backoffice.*.php') ?: [] as $catalogue) {
             preg_match_all("/^\\s*'((?:[^'\\\\]|\\\\.)*)'\\s*=>/m", (string) file_get_contents($catalogue), $matches);
 
             foreach (array_keys(array_filter(array_count_values($matches[1]), static fn (int $count): bool => $count > 1)) as $text) {
@@ -107,7 +104,7 @@ final class BackOfficeTranslationTest extends TestCase
         $texts = self::texts(self::JOB_SCREENS);
 
         self::assertNotEmpty($texts);
-        self::assertSame([], self::missingFrom($locale, $texts), 'Missing from messages.'.$locale.'.php');
+        self::assertSame([], self::missingFrom($locale, $texts), 'Missing from backoffice.'.$locale.'.php');
     }
 
     /**
@@ -119,25 +116,6 @@ final class BackOfficeTranslationTest extends TestCase
     public function testTheTextsNamedByConstantsAreTranslated(string $locale): void
     {
         self::assertSame([], self::missingFrom($locale, [AdminFailureMessage::SERVER_ERROR, ExportPeriod::INVALID_DATES]));
-    }
-
-    /**
-     * The back office and the front office theme share the `messages` domain, and the
-     * catalogue of the back office is read last: a generic word it translates replaces
-     * the translation of the shop on every page ("Register" became "Registre" on the
-     * sign-up page of a French shop). The back office names such a text by a key of its own.
-     */
-    public function testTheCataloguesLeaveTheWordsOfTheShopToTheFrontTheme(): void
-    {
-        $translated = [];
-
-        foreach (glob(self::root().'/translations/messages.*.php') ?: [] as $file) {
-            foreach (array_intersect(self::FRONT_WORDS, array_keys(require $file)) as $word) {
-                $translated[] = basename($file).': '.$word;
-            }
-        }
-
-        self::assertSame([], $translated);
     }
 
     /**
@@ -222,8 +200,8 @@ final class BackOfficeTranslationTest extends TestCase
      */
     public static function catalogues(): iterable
     {
-        foreach (glob(self::root().'/translations/messages.*.php') ?: [] as $catalogue) {
-            $locale = substr(basename($catalogue, '.php'), \strlen('messages.'));
+        foreach (glob(self::root().'/translations/backoffice.*.php') ?: [] as $catalogue) {
+            $locale = substr(basename($catalogue, '.php'), \strlen('backoffice.'));
 
             if ('en_US' !== $locale) {
                 yield $locale => [$locale];
@@ -280,7 +258,9 @@ final class BackOfficeTranslationTest extends TestCase
      */
     private static function files(?array $only): Finder
     {
-        $files = (new Finder())->files()->in(self::root())->exclude(['vendor', 'node_modules', 'tests', 'var', 'public', 'translations']);
+        $files = (new Finder())->files()->in(self::root())->exclude(['vendor', 'node_modules', 'tests', 'var', 'public'])
+            // The catalogues, not the templates of the translation screen (configuration/translations/).
+            ->notPath('#^translations/#');
 
         foreach ($only ?? [] as $pattern) {
             $files->path($pattern);
@@ -310,7 +290,7 @@ final class BackOfficeTranslationTest extends TestCase
      */
     private static function missingFrom(string $locale, array $texts): array
     {
-        $catalogue = require self::root().'/translations/messages.'.$locale.'.php';
+        $catalogue = require self::root().'/translations/backoffice.'.$locale.'.php';
 
         return array_values(array_filter($texts, static fn (string $text): bool => !isset($catalogue[$text])));
     }
