@@ -37,6 +37,7 @@ import BoDatatableDetailsController from './controllers/bo-datatable-details_con
 import BoDateRangeController from './controllers/bo-date-range_controller.js';
 import BoDefaultRadioController from './controllers/bo-default-radio_controller.js';
 import BoOrderStatusActionFormController from './controllers/bo-order-status-action-form_controller.js';
+import BoReportPeriodController from './controllers/bo-report-period_controller.js';
 import BoExportFormController from './controllers/bo-export-form_controller.js';
 import BoFileListController from './controllers/bo-file-list_controller.js';
 import BoFileUploadController from './controllers/bo-file-upload_controller.js';
@@ -55,6 +56,7 @@ import BoModulesListController from './controllers/bo-modules-list_controller.js
 import BoOrderAddressModalController from './controllers/bo-order-address-modal_controller.js';
 import BoOrderCancelModalController from './controllers/bo-order-cancel-modal_controller.js';
 import BoOrderEditController from './controllers/bo-order-edit_controller.js';
+import BoQuoteNegotiationController from './controllers/bo-quote-negotiation_controller.js';
 import BoOverflowDropdownController from './controllers/bo-overflow-dropdown_controller.js';
 import BoPermissionMatrixController from './controllers/bo-permission-matrix_controller.js';
 import BoPositionController from './controllers/bo-position_controller.js';
@@ -64,6 +66,7 @@ import BoPrintIframeController from './controllers/bo-print-iframe_controller.js
 import BoProductFeatureBatchController from './controllers/bo-product-feature-batch_controller.js';
 import BoPseAssocPickerController from './controllers/bo-pse-assoc-picker_controller.js';
 import BoPsePriceWithTaxController from './controllers/bo-pse-price-with-tax_controller.js';
+import BoPseMarginController from './controllers/bo-pse-margin_controller.js';
 import BoPseReferencePriceController from './controllers/bo-pse-reference-price_controller.js';
 import BoPublicationFormController from './controllers/bo-publication-form_controller.js';
 import BoRangeSliderController from './controllers/bo-range-slider_controller.js';
@@ -72,6 +75,7 @@ import BoSaleProductPickerController from './controllers/bo-sale-product-picker_
 import BoSaleTargetingController from './controllers/bo-sale-targeting_controller.js';
 import BoStockPolicyController from './controllers/bo-stock-policy_controller.js';
 import BoSubmitOnceController from './controllers/bo-submit-once_controller.js';
+import BoSupplierOrderController from './controllers/bo-supplier-order_controller.js';
 import BoSortableController from './controllers/bo-sortable_controller.js';
 import BoScrollIntoViewController from './controllers/bo-scroll-into-view_controller.js';
 import BoStateCascadeController from './controllers/bo-state-cascade_controller.js';
@@ -87,8 +91,10 @@ import BoVirtualToggleController from './controllers/bo-virtual-toggle_controlle
 import BootstrapBridgeController from './controllers/bootstrap-bridge_controller.js';
 import BoPostLinkController from './controllers/bo-post-link_controller.js';
 import BoFreeShippingController from './controllers/bo-free-shipping_controller.js';
+import BoReplenishmentController from './controllers/bo-replenishment_controller.js';
 import ConfirmModalController from './controllers/confirm-modal_controller.js';
 import BoSearchShortcutController from './controllers/bo-search-shortcut_controller.js';
+import BoSettingsFilterController from './controllers/bo-settings-filter_controller.js';
 
 const app = Application.start();
 
@@ -123,6 +129,7 @@ app.register('bo-date-range', BoDateRangeController);
 app.register('bo-default-radio', BoDefaultRadioController);
 app.register('bo-order-status-action-form', BoOrderStatusActionFormController);
 app.register('bo-export-form', BoExportFormController);
+app.register('bo-report-period', BoReportPeriodController);
 app.register('bo-file-list', BoFileListController);
 app.register('bo-file-upload', BoFileUploadController);
 app.register('bo-folder-content-picker', BoFolderContentPickerController);
@@ -140,6 +147,7 @@ app.register('bo-modules-list', BoModulesListController);
 app.register('bo-order-address-modal', BoOrderAddressModalController);
 app.register('bo-order-cancel-modal', BoOrderCancelModalController);
 app.register('bo-order-edit', BoOrderEditController);
+app.register('bo-quote-negotiation', BoQuoteNegotiationController);
 app.register('bo-overflow-dropdown', BoOverflowDropdownController);
 app.register('bo-permission-matrix', BoPermissionMatrixController);
 app.register('bo-position', BoPositionController);
@@ -153,6 +161,7 @@ app.register('bo-print-iframe', BoPrintIframeController);
 app.register('bo-product-feature-batch', BoProductFeatureBatchController);
 app.register('bo-pse-assoc-picker', BoPseAssocPickerController);
 app.register('bo-pse-price-with-tax', BoPsePriceWithTaxController);
+app.register('bo-pse-margin', BoPseMarginController);
 app.register('bo-pse-reference-price', BoPseReferencePriceController);
 app.register('bo-publication-form', BoPublicationFormController);
 app.register('bo-range-slider', BoRangeSliderController);
@@ -162,6 +171,7 @@ app.register('bo-sale-targeting', BoSaleTargetingController);
 app.register('bo-scroll-into-view', BoScrollIntoViewController);
 app.register('bo-sortable', BoSortableController);
 app.register('bo-submit-once', BoSubmitOnceController);
+app.register('bo-supplier-order', BoSupplierOrderController);
 app.register('bo-state-cascade', BoStateCascadeController);
 app.register('bo-stock-policy', BoStockPolicyController);
 app.register('bo-system-logs', BoSystemLogsController);
@@ -176,7 +186,9 @@ app.register('bo-virtual-toggle', BoVirtualToggleController);
 app.register('bootstrap-bridge', BootstrapBridgeController);
 app.register('bo-post-link', BoPostLinkController);
 app.register('bo-free-shipping', BoFreeShippingController);
+app.register('bo-replenishment', BoReplenishmentController);
 app.register('confirm-modal', ConfirmModalController);
 app.register('bo-search-shortcut', BoSearchShortcutController);
+app.register('bo-settings-filter', BoSettingsFilterController);
 
 export { app };

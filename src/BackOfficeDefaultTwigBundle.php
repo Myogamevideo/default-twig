@@ -16,20 +16,12 @@ namespace BackOfficeDefaultTwigBundle;
 
 use BackOfficeDefaultTwigBundle\DependencyInjection\Compiler\BackOfficeTwigOnlyCompilerPass;
 use BackOfficeDefaultTwigBundle\Hook\Attribute\AsHook;
-use BackOfficeDefaultTwigBundle\Service\Report\SearchLog\SearchLogReader;
-use BackOfficeDefaultTwigBundle\Service\Report\SearchLog\SearchLogReaderFactory;
-use BackOfficeDefaultTwigBundle\Service\Report\SearchLog\TntSearchSchemaProbe;
-use Propel\Runtime\Connection\ConnectionInterface;
-use Propel\Runtime\Propel;
 use Symfony\Component\AssetMapper\AssetMapperInterface;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
-
-use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
-use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 final class BackOfficeDefaultTwigBundle extends AbstractBundle
 {
@@ -81,6 +73,12 @@ final class BackOfficeDefaultTwigBundle extends AbstractBundle
                 $resourcePath.'/Hook/Attribute/',
                 $resourcePath.'/DependencyInjection/',
                 $resourcePath.'/Form/Legacy/MirroredLegacyForm.php',
+                // The purchasing screens need the suppliers of the core: a core without them leaves them out.
+                ...(class_exists(\Thelia\Domain\Purchasing\Supplier\SupplierService::class) ? [] : [$resourcePath.'/Controller/Purchasing/', $resourcePath.'/Service/Purchasing/SupplierPresenter.php']),
+                // The "To order" screen needs the replenishment of the core, which may come later than the suppliers.
+                ...(class_exists(\Thelia\Domain\Purchasing\Replenishment\ReplenishmentCalculator::class) ? [] : [$resourcePath.'/Controller/Purchasing/ReplenishmentController.php', $resourcePath.'/Service/Purchasing/ReplenishmentScreen.php']),
+                // The overstock report needs the calculator of the core, which may come later than the suppliers.
+                ...(class_exists(\Thelia\Domain\Purchasing\Replenishment\OverstockCalculator::class) ? [] : [$resourcePath.'/Controller/Reporting/OverstockReportController.php', $resourcePath.'/Service/Purchasing/OverstockScreens.php']),
             ])
             ->autowire()
             ->autoconfigure();
@@ -90,16 +88,6 @@ final class BackOfficeDefaultTwigBundle extends AbstractBundle
 
         $container->services()
             ->alias(\Thelia\Core\Security\Resource\AdminResources::class, 'thelia.admin.resources');
-
-        // The search log belongs to the optional TntSearch module: the reader is
-        // chosen at runtime from the module state and the schema, never by type.
-        $container->services()
-            ->set(TntSearchSchemaProbe::class)
-            ->args([inline_service(ConnectionInterface::class)->factory([Propel::class, 'getConnection'])]);
-
-        $container->services()
-            ->set(SearchLogReader::class)
-            ->factory([service(SearchLogReaderFactory::class), 'create']);
     }
 
     public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void

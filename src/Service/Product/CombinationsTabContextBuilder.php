@@ -22,6 +22,7 @@ use Thelia\Domain\Catalog\Product\Identifier\GtinDuplicateFinder;
 use Thelia\Domain\Catalog\Product\Identifier\GtinSharer;
 use Thelia\Domain\Catalog\Quantity\UnitCode;
 use Thelia\Domain\Catalog\Stock\OutOfStockPolicy;
+use Thelia\Domain\Catalog\Stock\SellableStock;
 use Thelia\Domain\Catalog\Stock\StockSettings;
 use Thelia\Domain\Taxation\TaxEngine\Calculator;
 use Thelia\Model\Attribute;
@@ -63,7 +64,10 @@ final readonly class CombinationsTabContextBuilder
      *     stock_policies: list<array{value: int, label: string}>,
      *     limited_policy: int,
      *     unlimited_policy: int,
+     *     without_limit_policies: list<int>,
      *     default_low_stock_threshold: float,
+     *     purchase_price_supported: bool,
+     *     purchase_price_currency_symbol: string,
      *     unit_choices: list<array{code: string, label: string, symbol: string}>,
      *     decimals_choices: list<int>
      * }
@@ -109,6 +113,7 @@ final readonly class CombinationsTabContextBuilder
                 'preorder_limit' => $pse->getPreorderLimit(),
                 'restock_date' => $pse->getRestockDate('Y-m-d'),
                 'low_stock_threshold' => $pse->getLowStockThreshold(),
+                'purchase_price' => PurchasePriceContext::shown($pse),
                 'weight' => (float) $pse->getWeight(),
                 'ean_code' => (string) $pse->getEanCode(),
                 'mpn' => (string) $pse->getMpn(),
@@ -161,7 +166,11 @@ final readonly class CombinationsTabContextBuilder
             'stock_policies' => $this->stockPolicies(),
             'limited_policy' => OutOfStockPolicy::Limited->value,
             'unlimited_policy' => OutOfStockPolicy::Unlimited->value,
+            'without_limit_policies' => self::withoutLimitPolicies(),
             'default_low_stock_threshold' => $this->stockSettings->lowStockThreshold(),
+            'purchase_price_supported' => PurchasePriceContext::coreHasPurchasePrice(),
+            // The accounting currency is the default one: core/lib/Thelia/Domain/Accounting/SalesJournal.php:64 reads it as $shopCurrency.
+            'purchase_price_currency_symbol' => (string) $this->resolveCurrency(null)->getSymbol(),
             'brand_options' => $this->catalog->brands($locale),
             'product_brand_title' => $this->productBrandTitle($product, $locale),
             'unit_choices' => $this->unitChoices($uiLocale),
@@ -448,11 +457,34 @@ final readonly class CombinationsTabContextBuilder
     {
         return array_map(static fn (OutOfStockPolicy $policy): array => [
             'value' => $policy->value,
-            'label' => match ($policy) {
-                OutOfStockPolicy::Refuse => 'Refuse the sale',
-                OutOfStockPolicy::Unlimited => 'Keep selling',
-                OutOfStockPolicy::Limited => 'Sell up to a limit (preorder)',
-            },
+            'label' => self::stockPolicyLabel($policy->value),
         ], OutOfStockPolicy::cases());
+    }
+
+    /**
+     * The modes that sell whatever the stock: those the core gives no ceiling, the modes it adds included.
+     *
+     * @return list<int>
+     */
+    private static function withoutLimitPolicies(): array
+    {
+        return array_values(array_map(
+            static fn (OutOfStockPolicy $policy): int => $policy->value,
+            array_filter(
+                OutOfStockPolicy::cases(),
+                static fn (OutOfStockPolicy $policy): bool => null === SellableStock::ceilingOf(0.0, $policy, null),
+            ),
+        ));
+    }
+
+    private static function stockPolicyLabel(int $policy): string
+    {
+        return match ($policy) {
+            OutOfStockPolicy::Refuse->value => 'Refuse the sale',
+            OutOfStockPolicy::Limited->value => 'Sell up to a limit (preorder)',
+            // The value of OutOfStockPolicy::OrderFromSupplier, written as a number for a core that does not have it yet.
+            3 => 'Sell and order from the supplier',
+            default => 'Keep selling',
+        };
     }
 }

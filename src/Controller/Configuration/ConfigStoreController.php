@@ -20,6 +20,7 @@ use BackOfficeDefaultTwigBundle\Service\Admin\AdminFormErrorRenderer;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFormValidator;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminLogger;
 use BackOfficeDefaultTwigBundle\Service\Configuration\VisitorCountryContext;
+use BackOfficeDefaultTwigBundle\Service\Dashboard\DashboardStatsProvider;
 use BackOfficeDefaultTwigBundle\Service\I18n\CountryStateProvider;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Form\FormFactoryInterface;
@@ -91,6 +92,7 @@ final class ConfigStoreController
 
         return new Response($this->twig->render(self::VIEW_TEMPLATE, [
             'form' => $form->createView(),
+            'quote_form' => $this->createQuoteForm()->createView(),
             'media_urls' => $this->storeMediaUrls(),
         ] + $this->visitorCountryViewVariables()));
     }
@@ -101,6 +103,8 @@ final class ConfigStoreController
         if ($denied = $this->access->check(self::RESOURCE, [], AccessManager::UPDATE)) {
             return $denied;
         }
+
+        $this->ignoreQuoteFields($request);
 
         $form = $this->createForm($request->getLocale());
 
@@ -125,10 +129,35 @@ final class ConfigStoreController
             );
 
             return new Response(
-                $this->twig->render(self::VIEW_TEMPLATE, ['form' => $form->createView()] + $this->visitorCountryViewVariables()),
+                $this->twig->render(self::VIEW_TEMPLATE, [
+                    'form' => $form->createView(),
+                    'quote_form' => $this->createQuoteForm()->createView(),
+                ] + $this->visitorCountryViewVariables()),
                 Response::HTTP_BAD_REQUEST,
             );
         }
+    }
+
+    /**
+     * The quote settings have their own form and action (ConfigQuoteSettingsController). A post of
+     * the store form that still carries their fields, from a page loaded before the update or a
+     * script, is accepted and the fields are ignored: they are neither validated nor written here.
+     */
+    private function ignoreQuoteFields(Request $request): void
+    {
+        $submitted = $request->request->all();
+
+        if (!isset($submitted[self::FORM_NAME]) || !\is_array($submitted[self::FORM_NAME])) {
+            return;
+        }
+
+        unset($submitted[self::FORM_NAME]['quote_mode'], $submitted[self::FORM_NAME]['quote_validity_days']);
+        $request->request->replace($submitted);
+    }
+
+    private function createQuoteForm(): FormInterface
+    {
+        return ConfigQuoteSettingsController::createForm($this->formFactory);
     }
 
     private function createForm(string $locale): FormInterface
@@ -190,6 +219,7 @@ final class ConfigStoreController
             StockSettings::RESERVATION_SCOPE => $stock->reservationScope()->value,
             StockSettings::RESERVATION_DURATION => $stock->reservationDurationMinutes(),
             StockSettings::LOW_STOCK_THRESHOLD => $stock->lowStockThreshold(),
+            DashboardStatsProvider::LOW_STOCK_LIMIT_VARIABLE => DashboardStatsProvider::lowStockLimit(),
             'video_providers' => (string) ConfigQuery::read(VideoProviderResolver::PROVIDERS_VARIABLE, VideoProviderResolver::DEFAULT_PROVIDERS),
         ];
 

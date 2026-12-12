@@ -552,10 +552,16 @@
                         </li>
                         <li class="list-group-item d-flex justify-content-between text-muted">
                             <span>{{ 'Total weight'|trans }}</span>
-                            <span data-testid="order-totals-weight">{{ weight|number_format(2, '.', ' ') }} {{ 'kg'|trans }}</span>
+                            <span data-testid="order-totals-weight">{{ weight|format_number({fraction_digit: 2}) }} {{ 'kg'|trans }}</span>
                         </li>
                     </ul>
                 </div>
+
+                {% if order_margin|default(null) %}
+                    <div class="mb-3">
+                        {% include '@BackOfficeDefaultTwig/order/_margin_card.html.twig' with { margin: order_margin, currency: margin_currency, indicative: order_margin_indicative|default(false) } only %}
+                    </div>
+                {% endif %}
 
                 {% if coupons|length > 0 %}
                     <div class="card mb-3" data-testid="order-coupons">
@@ -678,7 +684,7 @@
                                                     <span class="badge text-bg-secondary">{{ 'Primary'|trans }}</span>
                                                 {% endif %}
                                             </td>
-                                            <td class="text-end" dir="ltr">{{ part.amount|number_format(2, '.', ' ') }} {{ currency.symbol }}</td>
+                                            <td class="text-end" dir="ltr">{{ part.amount|format_currency(currency.code) }}</td>
                                             <td>{{ part_states[part.state]|default(part.state) }}</td>
                                         </tr>
                                     {% endfor %}
@@ -733,6 +739,10 @@
                         {{ safe_hook('order-edit.delivery-module-bottom', { order_id: order.id, module: delivery.module_id, module_id: delivery.module_id }) }}
                     </div>
                 </div>
+
+                {% if supplier_orders|default(null) is not null %}
+                    {% include '@BackOfficeDefaultTwig/order/_supplier_orders_card.html.twig' with { supplier_orders: supplier_orders } only %}
+                {% endif %}
 
                 {% if returns_enabled %}
                     {% include '@BackOfficeDefaultTwig/order/_returns_card.html.twig' with {

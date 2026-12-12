@@ -33,6 +33,10 @@ $body-bg: #f4f7fa;        // thelia.net page background
 $body-color: #4f4f4f;
 $body-secondary-bg: #ffffff;
 $body-tertiary-bg: #ffffff;
+// Muted text (.text-muted, --bs-secondary-color): Bootstrap derives it from
+// $body-color at 75 % opacity, 4.23:1 on white. This grey reads 5.41 on white
+// and 5.03 on the page.
+$body-secondary-color: #6a6a6a;
 
 // Slightly tighter than Bootstrap's 1rem default (16px) for a denser
 // back-office feel without sacrificing readability.
@@ -63,7 +67,7 @@ $input-placeholder-color: #b3b9c0;
 $form-label-margin-bottom: .5rem;
 $form-label-font-weight: 500;
 $form-label-color: #2c2c2c;
-$form-text-color: #6c757d;
+$form-text-color: $body-secondary-color;
 $form-text-margin-top: .4rem;
 $form-text-font-size: .8rem;
 
@@ -99,7 +103,7 @@ $breadcrumb-padding-x: 0;
 $breadcrumb-margin-bottom: 1.25rem;
 $breadcrumb-font-size: .85rem;
 $breadcrumb-divider-color: #adb5bd;
-$breadcrumb-active-color: #6c757d;
+$breadcrumb-active-color: $body-secondary-color;
 
 // Tables - zebra + hover + neutral header
 $table-bg: transparent;

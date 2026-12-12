@@ -34,11 +34,6 @@ $bootstrap-icons-font-dir: "../../../../../vendor/twbs/bootstrap-icons/font/font
 @import "bootstrap-icons/font/bootstrap-icons";
 
 // Back-office layout
-$bo-side-nav-width: 240px;
-$bo-side-nav-bg: #282828;
-$bo-side-nav-text: #cdd2d6;
-$bo-side-nav-text-active: #ffffff;
-$bo-side-nav-hover-bg: rgba(255, 255, 255, .07);
 
 .bo-layout {
     min-height: 100vh;
@@ -60,7 +55,7 @@ $bo-side-nav-hover-bg: rgba(255, 255, 255, .07);
 
     &__version {
         padding-inline: .5rem;
-        color: var(--bs-tertiary-color);
+        color: var(--bs-secondary-color);
         font-size: .75rem;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
@@ -83,263 +78,8 @@ $bo-side-nav-hover-bg: rgba(255, 255, 255, .07);
     &--light .thelia-logo__accent { fill: #ffffff; }
 }
 
-.bo-side-nav {
-    // Bootstrap's responsive offcanvas-lg helper applies
-    // `background-color: transparent !important` on >= lg (when the element
-    // collapses back to a static block). Override the offcanvas CSS variables
-    // and force the dark theme with !important so the sidebar keeps its
-    // theme in both modes.
-    --bs-offcanvas-bg: #{$bo-side-nav-bg};
-    --bs-offcanvas-color: #{$bo-side-nav-text};
-    --bs-offcanvas-width: #{$bo-side-nav-width};
-    --bs-offcanvas-border-width: 0;
-
-    width: $bo-side-nav-width;
-    background-color: $bo-side-nav-bg !important; // stylelint-disable-line declaration-no-important
-    color: $bo-side-nav-text;
-    padding: 0;
-    flex-shrink: 0;
-    overflow-y: auto;
-
-    &__header {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 60px;
-        padding: .5rem 1rem;
-        background-color: #ffffff;
-        text-decoration: none;
-        flex-shrink: 0;
-        border-bottom: 1px solid rgba(0, 0, 0, .08);
-
-        &:hover {
-            opacity: .85;
-        }
-    }
-
-    &__logo {
-        max-height: 44px;
-        max-width: 100%;
-        width: auto;
-        object-fit: contain;
-    }
-
-    &__logo-placeholder {
-        display: inline-flex;
-        align-items: center;
-        gap: .5rem;
-        color: #6c757d;
-        font-size: .85rem;
-        font-style: italic;
-
-        .bi {
-            font-size: 1.5rem;
-        }
-    }
-
-    &__footer {
-        // height matches .bo-footer (mt-4 py-3 + small content) so the Thelia block
-        // aligns with the right-column footer when both are pinned to the viewport
-        // bottom (.bo-layout enforces min-height: 100vh).
-        margin-top: auto;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: .5rem;
-        padding: 1rem;
-        min-height: 52px;
-        background-color: var(--bs-primary);
-        text-decoration: none;
-        flex-shrink: 0;
-
-        &:hover {
-            opacity: .92;
-        }
-
-        .thelia-logo {
-            height: 20px;
-            width: auto;
-        }
-    }
-
-    &__footer-label {
-        color: rgba(255, 255, 255, .85);
-        font-size: .75rem;
-        text-transform: uppercase;
-        letter-spacing: .04em;
-    }
-
-    &__sections {
-        padding: 0;
-    }
-
-    .nav-pills {
-        gap: 0;
-    }
-
-    // Each top-level item is a solid block separated by a 1px hairline,
-    // mirroring the Smarty back-office menu.
-    > .nav-pills > .nav-item,
-    .nav-pills > li.nav-item {
-        border-bottom: 1px solid rgba(255, 255, 255, .08);
-
-        &:last-child {
-            border-bottom: none;
-        }
-    }
-
-    .nav-link {
-        color: $bo-side-nav-text;
-        border-radius: 0;
-        padding: .85rem 1.15rem;
-        margin-bottom: 0;
-        font-size: .85rem;
-        font-weight: 500;
-        display: flex;
-        align-items: center;
-        gap: .75rem;
-        line-height: 1.2;
-
-        > .bi {
-            font-size: 1.15rem;
-            width: 1.4rem;
-            text-align: center;
-            color: rgba(255, 255, 255, .55);
-            margin-inline-end: 0 !important;
-            transition: color .15s ease;
-        }
-
-        &:hover,
-        &:focus {
-            background-color: $bo-side-nav-hover-bg;
-            color: $bo-side-nav-text-active;
-
-            > .bi {
-                color: var(--bs-primary);
-            }
-        }
-
-        &.active {
-            background-color: rgba(255, 255, 255, .04);
-            color: $bo-side-nav-text-active;
-            box-shadow: inset var(--bo-inline-start-shadow-x) 0 0 var(--bs-primary);
-
-            > .bi {
-                color: var(--bs-primary);
-            }
-        }
-    }
-
-    &__toggle {
-        cursor: pointer;
-    }
-
-    &__chevron {
-        font-size: .75rem;
-        margin-inline-start: auto;
-        transition: transform .18s ease;
-        color: rgba(255, 255, 255, .4);
-    }
-
-    &__toggle[aria-expanded="true"] &__chevron,
-    .nav-link.bo-side-nav__toggle[aria-expanded="true"] .bo-side-nav__chevron {
-        transform: rotate(90deg);
-        color: var(--bs-primary);
-    }
-
-    // Expanded section → label, icon and chevron flip to the brand orange,
-    // matching the Smarty back-office "open menu" affordance.
-    .nav-link.bo-side-nav__toggle[aria-expanded="true"] {
-        color: var(--bs-primary);
-
-        > .bi:not(.bo-side-nav__chevron) {
-            color: var(--bs-primary);
-        }
-    }
-
-    // Sub-menu (collapse): stays inside its parent block - no border, slight
-    // tint to keep it visually grouped with the section header above. Force the
-    // column layout during Bootstrap's `.collapsing` height transition so the
-    // items don't flash side-by-side before the final stylesheet kicks in.
-    .nav.collapse,
-    .nav.collapsing {
-        background-color: rgba(0, 0, 0, .25);
-        border-top: 1px solid rgba(255, 255, 255, .04);
-        flex-direction: column;
-        flex-wrap: nowrap;
-    }
-
-    .nav.collapse .nav-link,
-    .nav.collapsing .nav-link {
-        font-size: .88rem;
-        font-weight: 400;
-        padding-block: .85rem;
-        padding-inline: 2.75rem 1.25rem;
-        margin-bottom: 0;
-        background: transparent;
-        box-shadow: none;
-        color: rgba(255, 255, 255, .7);
-
-        &:hover,
-        &:focus {
-            background: $bo-side-nav-hover-bg;
-            color: #fff;
-        }
-
-        // Higher specificity than the plain `.nav.collapse .nav-link` above, so the
-        // current sub-item (e.g. Tools > Sales) keeps its highlight instead of falling
-        // back to the transparent/no-box-shadow state every collapsed link starts from.
-        &.active {
-            background-color: rgba(255, 255, 255, .06);
-            box-shadow: inset var(--bo-inline-start-shadow-x) 0 0 var(--bs-primary);
-            color: #fff;
-        }
-    }
-
-    .nav.collapse li,
-    .nav.collapsing li {
-        list-style: none;
-    }
-
-    // Counter badges aligned to the right of a sub-item label.
-    .nav.collapse .nav-link,
-    .nav.collapsing .nav-link {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: .5rem;
-    }
-
-    &__badge {
-        min-width: 1.8rem;
-        padding: .15rem .45rem;
-        border-radius: 4px;
-        font-size: .72rem;
-        font-weight: 600;
-        text-align: center;
-        line-height: 1.2;
-
-        &--neutral {
-            background-color: rgba(255, 255, 255, .12);
-            color: rgba(255, 255, 255, .85);
-        }
-
-        &--warning {
-            background-color: #f0ad4e;
-            color: #2a1d0a;
-        }
-
-        &--success {
-            background-color: #5cb85c;
-            color: #052e16;
-        }
-
-        &--info {
-            background-color: #5bc0de;
-            color: #08303a;
-        }
-    }
-}
+// Side menu
+@import "side-nav";
 
 .bo-footer {
     background-color: transparent;
@@ -376,7 +116,7 @@ main[data-testid="bo-main"] h1 {
     &:disabled,
     &[readonly] {
         background-color: #f5f6f8;
-        color: #6c757d;
+        color: $body-secondary-color;
         box-shadow: none;
     }
 }
@@ -389,7 +129,7 @@ textarea.form-control {
 .input-group-text {
     background-color: #fafbfc;
     border-color: #c6cbd1;
-    color: #6c757d;
+    color: $body-secondary-color;
 }
 
 .form-check-input {
@@ -697,7 +437,7 @@ button.btn {
             font-size: .85rem;
             text-transform: uppercase;
             letter-spacing: .03em;
-            color: #6c757d;
+            color: $body-secondary-color;
             white-space: nowrap;
         }
     }
@@ -810,7 +550,7 @@ td.bo-datatable__details-col {
     dt {
         font-size: .8rem;
         font-weight: 600;
-        color: #6c757d;
+        color: $body-secondary-color;
         margin-bottom: .15rem;
     }
 
@@ -922,8 +662,9 @@ td.bo-datatable__details-col {
 .breadcrumb {
     font-size: .85rem;
 
+    // $btn-brand, not $primary: the thelia.net orange reads 3.21 as text on white.
     a {
-        color: var(--bs-primary);
+        color: $btn-brand;
         text-decoration: none;
     }
 
@@ -1796,7 +1537,8 @@ $bo-sortable-sticky-state: inset 0 0 0 9999px var(--bs-table-bg-state, var(--bs-
 }
 
 .btn-check:checked + .btn .bo-segmented__count {
-    background: rgba(255, 255, 255, .3);
+    // Darker than the selected button, not lighter: a white count on a light veil read 3.74.
+    background: rgba(0, 0, 0, .25);
 }
 
 // A single, dense list row — one line, ~40px tall.
@@ -1897,7 +1639,7 @@ $bo-sortable-sticky-state: inset 0 0 0 9999px var(--bs-table-bg-state, var(--bs-
         padding: .05rem .4rem;
         border-radius: 4px;
         background: #f0f2f4;
-        color: #6c757d;
+        color: $body-secondary-color;
     }
 
     // Marks a module past orders were placed with: it can be deactivated, never deleted.
@@ -1928,7 +1670,7 @@ $bo-sortable-sticky-state: inset 0 0 0 9999px var(--bs-table-bg-state, var(--bs-
         white-space: nowrap;
         font-size: .78rem;
         font-weight: 400;
-        color: #9aa0a8;
+        color: $body-secondary-color;
 
         // A faint separator makes the code name clearly lead, ahead of the title.
         &::before {
@@ -2613,15 +2355,15 @@ tr.bo-order-row--urgent {
 }
 .bo-kpi__delta--up {
     background-color: rgba(92, 184, 92, 0.12);
-    color: #2e7d32;
+    color: #1e6b26; // 5.57 on its tinted background
 }
 .bo-kpi__delta--down {
     background-color: rgba(220, 53, 69, 0.12);
-    color: #c62828;
+    color: #b3261e; // 5.14 on its tinted background
 }
 .bo-kpi__delta--flat {
     background-color: rgba(108, 117, 125, 0.12);
-    color: #6c757d;
+    color: $body-secondary-color;
 }
 .bo-kpi__delta i {
     font-size: 1rem;
@@ -4069,6 +3811,19 @@ form[data-bo-unsaved-changes-dirty] .bo-group-prices__discard {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+// Supplier picker of a combination line (product Suppliers tab): wide enough to read a name and its currency.
+.bo-product-supplier-select {
+    min-width: 12rem;
+}
+
+// Purchase price of a supplier line: the amount and its currency stay on one line.
+.bo-product-supplier-price {
+    min-width: 8.5rem;
+}
+
+// Configuration page (grouped settings cards)
+@import "settings-page";
 
 // Right-to-left corrections for what the utility overrides above cannot reach:
 // Bootstrap component internals and this file's own directional rules. Last, so

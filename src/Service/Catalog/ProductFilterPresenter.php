@@ -14,9 +14,14 @@ declare(strict_types=1);
 
 namespace BackOfficeDefaultTwigBundle\Service\Catalog;
 
+use BackOfficeDefaultTwigBundle\Repository\SupplierRepository;
+use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\Service\Bundle\BundleCore;
+use BackOfficeDefaultTwigBundle\Service\Purchasing\PurchasingSupport;
+use BackOfficeDefaultTwigBundle\Service\Purchasing\SupplierWriteGate;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use Thelia\Core\Security\AccessManager;
 
 /**
  * Flattens a ProductFilters value object into a Twig-friendly array (chips,
@@ -30,6 +35,9 @@ final readonly class ProductFilterPresenter
         private UrlGeneratorInterface $urls,
         private TranslatorInterface $translator,
         private ProductFilterCatalog $catalog,
+        private SupplierRepository $suppliers,
+        private PurchasingSupport $purchasing,
+        private AdminAccessChecker $access,
     ) {
     }
 
@@ -44,15 +52,20 @@ final readonly class ProductFilterPresenter
         $templates = $this->catalog->templates($locale);
         $features = $this->catalog->features($locale);
         $attributes = $this->catalog->attributes($locale);
+        // The suppliers are only offered to who may see them.
+        $suppliers = $this->purchasing->isAvailable() && $this->access->can(SupplierWriteGate::RESOURCE, AccessManager::VIEW)
+            ? array_map(static fn (array $supplier): array => ['id' => $supplier['id'], 'title' => $supplier['name']], $this->suppliers->allChoices())
+            : [];
 
         return [
             'is_empty' => $filters->isEmpty(),
             'advanced_count' => $this->countAdvancedFilters($filters),
-            'active_chips' => $this->buildActiveChips($filters, $categories, $brands, $templates, $features, $attributes),
+            'active_chips' => $this->buildActiveChips($filters, $categories, $brands, $templates, $features, $attributes, $suppliers),
             'clear_all_url' => $this->urls->generate(self::LIST_ROUTE),
 
             'category_options' => $categories,
             'brand_options' => $brands,
+            'supplier_options' => $suppliers,
             'template_options' => $templates,
             'feature_options' => $features,
             'attribute_options' => $attributes,
@@ -60,6 +73,7 @@ final readonly class ProductFilterPresenter
 
             'selected_category_id' => $filters->categoryId,
             'selected_brand_id' => $filters->brandId,
+            'selected_supplier_id' => $filters->supplierId,
             'selected_template_id' => $filters->templateId,
             'selected_feature_ids' => $filters->featureIds,
             'selected_attribute_ids' => $filters->attributeIds,
@@ -88,6 +102,7 @@ final readonly class ProductFilterPresenter
      * @param list<array{id: int, title: string}> $templates
      * @param list<array{id: int, title: string}> $features
      * @param list<array{id: int, title: string}> $attributes
+     * @param list<array{id: int, title: string}> $suppliers
      *
      * @return list<array{key: string, label: string, value: string, remove_url: string}>
      */
@@ -98,6 +113,7 @@ final readonly class ProductFilterPresenter
         array $templates,
         array $features,
         array $attributes,
+        array $suppliers = [],
     ): array {
         $chips = [];
 
@@ -109,6 +125,9 @@ final readonly class ProductFilterPresenter
         }
         if ($filters->brandId !== null) {
             $chips[] = $this->chip($filters, ProductFilters::KEY_BRAND, 'Brand', $this->titleFor($brands, $filters->brandId));
+        }
+        if ($filters->supplierId !== null) {
+            $chips[] = $this->chip($filters, ProductFilters::KEY_SUPPLIER, 'Supplier', $this->titleFor($suppliers, $filters->supplierId));
         }
         if ($filters->templateId !== null) {
             $chips[] = $this->chip($filters, ProductFilters::KEY_TEMPLATE, 'Template', $this->titleFor($templates, $filters->templateId));
@@ -159,6 +178,7 @@ final readonly class ProductFilterPresenter
         $count = 0;
         foreach ([
             $filters->brandId !== null,
+            $filters->supplierId !== null,
             $filters->templateId !== null,
             $filters->visible !== null,
             $filters->promo !== null,

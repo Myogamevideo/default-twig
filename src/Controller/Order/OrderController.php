@@ -43,6 +43,8 @@ use BackOfficeDefaultTwigBundle\Service\Order\PaymentSettlementRight;
 use BackOfficeDefaultTwigBundle\Service\OrderReturn\OrderReturnContextBuilder;
 use BackOfficeDefaultTwigBundle\Service\Pdf\OrderPdfRenderer;
 use BackOfficeDefaultTwigBundle\Service\Pdf\OrderPickingSlipRenderer;
+use BackOfficeDefaultTwigBundle\Service\Purchasing\MarginScreens;
+use BackOfficeDefaultTwigBundle\Service\Purchasing\OrderSupplierOrdersContext;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -65,6 +67,7 @@ use Thelia\Core\Event\TheliaEvents;
 use Thelia\Core\Security\AccessManager;
 use Thelia\Core\Security\Exception\TokenAuthenticationException;
 use Thelia\Core\Security\Resource\AdminResources;
+use Thelia\Domain\Order\Exception\OrderStatusRefusedByQuoteException;
 use Thelia\Domain\Order\Exception\PickingSlipException;
 use Thelia\Domain\Order\Service\OrderStatusTransitionGuard;
 use Thelia\Domain\Payment\Enum\PaymentTransactionState;
@@ -136,6 +139,8 @@ final class OrderController
         private readonly OrderPickingSlipRenderer $pickingSlipRenderer,
         private readonly MoneyFormatter $money,
         private readonly OrderSettlementContext $settlementContext,
+        private readonly OrderSupplierOrdersContext $supplierOrdersContext,
+        private readonly MarginScreens $margins,
     ) {
     }
 
@@ -195,10 +200,15 @@ final class OrderController
             $this->shipmentContextBuilder->build($order, $locale),
             $this->editContext->build($order),
             $this->paymentContextBuilder->build($order, $locale),
+            $this->supplierOrdersContext->build($order),
             [
                 'order' => $order,
                 'order_company' => $this->companyLinks->ofOrder($order),
                 'order_settlements' => $this->settlementContext->forOrder($order, $locale),
+                // Only for an administrator who may see the purchase prices: null otherwise, and no block.
+                'order_margin' => $this->margins->ofOrder($order_id),
+                'order_margin_indicative' => $this->margins->isIndicative((int) $order->getStatusId()),
+                'margin_currency' => (string) Currency::getDefaultCurrency()->getCode(),
                 'sale_unit_title' => $this->orderSaleUnits->titleOf($order, $locale),
                 'active_tab' => 'shipments' === $request->query->get('tab') ? 'shipments' : 'cart',
                 'order_items' => $this->orderItemsPage($order_id, $itemsPage, $itemsPerPage),
@@ -281,6 +291,7 @@ final class OrderController
         $failed = [];
         $holdingAnAuthorization = [];
         $waitingForCapture = [];
+        $heldByAQuote = [];
 
         foreach ($this->orderRepository->findByIds($plan['allowed_ids']) as $order) {
             try {
@@ -292,6 +303,8 @@ final class OrderController
                 $holdingAnAuthorization[] = (string) $order->getRef();
             } catch (CancellationWaitsForCaptureException) {
                 $waitingForCapture[] = (string) $order->getRef();
+            } catch (OrderStatusRefusedByQuoteException) {
+                $heldByAQuote[] = (string) $order->getRef();
             } catch (\Throwable $throwable) {
                 Tlog::getInstance()->error(\sprintf('Bulk status change of order %s failed: %s', (string) $order->getRef(), $throwable->getMessage()));
                 $failed[] = (string) $order->getRef();
@@ -322,6 +335,10 @@ final class OrderController
 
         if ([] !== $waitingForCapture) {
             $this->flash('warning', $this->translator->trans('Not cancelled, a capture waits for the provider, which takes a single one: refund them once it is taken: %refs%', ['%refs%' => implode(', ', $waitingForCapture)]));
+        }
+
+        if ([] !== $heldByAQuote) {
+            $this->flash('warning', $this->translator->trans('Not moved, the quote they were placed from has another order now: %refs%', ['%refs%' => implode(', ', $heldByAQuote)]));
         }
 
         if ([] !== $failed) {

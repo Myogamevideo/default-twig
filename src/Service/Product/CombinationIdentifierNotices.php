@@ -46,6 +46,15 @@ final readonly class CombinationIdentifierNotices
      * A refusal the core words without naming the combination (its quantity rules, its
      * stock): the message says which one, by its reference.
      */
+    /**
+     * The combination was asked to be ordered from its supplier at each sale while no supplier,
+     * active and still ordered from, is linked to it.
+     */
+    public function refusedOrderingWithoutSupplier(string $reference): void
+    {
+        $this->refusedRow($reference, new \InvalidArgumentException($this->translator->trans('link an active supplier still ordered from to it (Suppliers tab) before ordering it from the supplier at each sale.')));
+    }
+
     public function refusedRow(string $reference, \InvalidArgumentException $refusal): void
     {
         $this->flash('danger', $this->translator->trans(

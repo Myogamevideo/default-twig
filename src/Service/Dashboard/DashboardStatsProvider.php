@@ -30,9 +30,14 @@ use BackOfficeDefaultTwigBundle\Service\Listing\FolderListQuery;
 use BackOfficeDefaultTwigBundle\Service\Order\OrderAccess;
 use BackOfficeDefaultTwigBundle\Service\Publication\ContentPublicationSupport;
 use BackOfficeDefaultTwigBundle\Service\Publication\PublicationStateFilter;
+use BackOfficeDefaultTwigBundle\Service\Purchasing\PurchasingSupport;
+use BackOfficeDefaultTwigBundle\Service\Purchasing\ReplenishmentScreen;
+use BackOfficeDefaultTwigBundle\Service\SearchLog\SearchLogContext;
+use BackOfficeDefaultTwigBundle\Service\SearchLog\SearchLogScreens;
 use BackOfficeDefaultTwigBundle\Service\Subscription\SubscriptionSupport;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Thelia\Core\Security\AccessManager;
@@ -40,6 +45,7 @@ use Thelia\Core\Security\Resource\AdminResources;
 use Thelia\Core\Security\SecurityContext;
 use Thelia\Domain\Catalog\Stock\StockSettings;
 use Thelia\Domain\OrderReturn\Service\ReturnEligibilityChecker;
+use Thelia\Model\ConfigQuery;
 use Thelia\Model\Currency;
 use Thelia\Model\Order;
 use Thelia\Model\OrderQuery;
@@ -70,7 +76,10 @@ final readonly class DashboardStatsProvider
     private const PUBLICATION_FOLLOWUP_HOURS = 24;
     private const RECENT_ORDERS_LIMIT = 8;
     private const TOP_PRODUCTS_LIMIT = 5;
-    private const LOW_STOCK_LIMIT = 5;
+    /** Configuration variable holding how many rows the low stock panel lists. */
+    public const LOW_STOCK_LIMIT_VARIABLE = 'dashboard_low_stock_limit';
+    public const DEFAULT_LOW_STOCK_LIMIT = 5;
+    public const MAX_LOW_STOCK_LIMIT = 100;
 
     public function __construct(
         private OrderRepository $orders,
@@ -91,7 +100,24 @@ final readonly class DashboardStatsProvider
         private StockSettings $stockSettings,
         private SubscriptionSupport $subscriptionSupport,
         private SubscriptionRepository $subscriptions,
+        private SearchLogScreens $searchLogScreens,
+        private LoggerInterface $logger,
+        private PurchasingSupport $purchasingSupport,
+        // Null on a core without the replenishment: the service is left out of the container then.
+        private ?ReplenishmentScreen $replenishment = null,
     ) {
+    }
+
+    /**
+     * The rows of the low stock panel: the default when the shop never set one, or set
+     * something the form would refuse.
+     */
+    public static function lowStockLimit(): int
+    {
+        $stored = ConfigQuery::read(self::LOW_STOCK_LIMIT_VARIABLE);
+        $limit = filter_var(trim((string) $stored), \FILTER_VALIDATE_INT);
+
+        return false !== $limit && $limit >= 0 && $limit <= self::MAX_LOW_STOCK_LIMIT ? $limit : self::DEFAULT_LOW_STOCK_LIMIT;
     }
 
     public function compute(DateRange $range, string $locale): DashboardData
@@ -173,7 +199,9 @@ final readonly class DashboardStatsProvider
         }
 
         $recentOrders = $canViewOrders ? $this->loadRecentOrders() : [];
+        $searchSummary = $this->searchSummary();
         $lowStockThreshold = $this->stockSettings->lowStockThreshold();
+        $unsellableBundles = $canViewProducts ? $this->unsellableBundles->count() : 0;
 
         return new DashboardData(
             range: $range,
@@ -186,7 +214,7 @@ final readonly class DashboardStatsProvider
             ),
             // Top sellers expose order amounts, so they follow the orders resource.
             topProducts: $canViewOrders ? $this->products->findTopSellers($range, self::TOP_PRODUCTS_LIMIT, $locale) : [],
-            lowStockProducts: $canViewProducts ? $this->products->findLowStock($lowStockThreshold, self::LOW_STOCK_LIMIT, $locale) : [],
+            lowStockProducts: $canViewProducts ? $this->products->findLowStock($lowStockThreshold, self::lowStockLimit(), $locale) : [],
             lowStockThreshold: $lowStockThreshold,
             alerts: $this->buildAlerts($canViewOrders),
             periodOptions: $this->periodOptions->build($range, 'admin.home'),
@@ -196,11 +224,55 @@ final readonly class DashboardStatsProvider
             showOrderStatus: $canViewOrders,
             showRecentOrders: $canViewOrders,
             showTopProducts: $canViewOrders,
-            showLowStock: $canViewProducts,
-            unsellableBundles: $canViewProducts ? $this->unsellableBundles->count() : 0,
+            // A limit of 0 lists no product: the panel is left out, not shown as "All products in stock".
+            showLowStock: $canViewProducts && (self::lowStockLimit() > 0 || $unsellableBundles > 0),
+            unsellableBundles: $unsellableBundles,
             // The list of the bundles, online: the ones that cannot be ordered are among them.
             unsellableBundlesUrl: $this->urls->generate('admin.products.default', ['bundle' => ProductFilters::TRISTATE_WITH, 'visible' => ProductFilters::TRISTATE_WITH]),
+            showSearches: null !== $searchSummary,
+            topSearchedTerms: $searchSummary['terms'] ?? [],
+            searchesWithoutResults: $searchSummary['searchesWithoutResults'] ?? 0,
+            searchLogOff: $searchSummary['collectionOff'] ?? false,
+            purchasing: $this->purchasingSummary(),
         );
+    }
+
+    /**
+     * The search card of the last seven days, whatever the period of the dashboard: null without
+     * the permission, on a core without the search log, or when the log cannot be read (a base
+     * not yet updated), so that the home page never fails for it.
+     *
+     * @return array{terms: list<array{term: string, language: string, searches: int}>, searchesWithoutResults: int, collectionOff: bool}|null
+     */
+    private function searchSummary(): ?array
+    {
+        if (!SearchLogContext::coreHasSearchLog() || !$this->canView(SearchLogContext::RESOURCE)) {
+            return null;
+        }
+
+        try {
+            return $this->searchLogScreens->dashboardSummary();
+        } catch (\Throwable $exception) {
+            $this->logger->error('The search card of the dashboard could not be computed: {exception}.', ['exception' => $exception::class]);
+
+            return null;
+        }
+    }
+
+    /**
+     * The purchasing card: the articles to order and the late supplier orders, the figures of the
+     * "To order" screen. Null without a first supplier or without the right on the supplier
+     * orders, so that a shop that does not buy through Thelia sees nothing new.
+     *
+     * @return array{to_order: int, late_orders: int, to_order_url: string, late_orders_url: string|null}|null
+     */
+    private function purchasingSummary(): ?array
+    {
+        if (null === $this->replenishment || !$this->purchasingSupport->hasSuppliers() || !$this->canView(ReplenishmentScreen::RESOURCE)) {
+            return null;
+        }
+
+        return $this->replenishment->dashboard();
     }
 
     private function canView(string $resource): bool

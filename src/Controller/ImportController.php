@@ -18,6 +18,7 @@ use BackOfficeDefaultTwigBundle\Repository\DataTransferRepository;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFlash;
 use BackOfficeDefaultTwigBundle\Service\Admin\DataTransferFormOptions;
+use BackOfficeDefaultTwigBundle\Service\Admin\ImportAccess;
 use BackOfficeDefaultTwigBundle\Service\Admin\ImportLaunchAction;
 use BackOfficeDefaultTwigBundle\Service\Admin\ImportTemplateBuilder;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -49,6 +50,7 @@ final readonly class ImportController
         private DataTransferFormOptions $formOptions,
         private ImportLaunchAction $launchAction,
         private AdminFlash $flash,
+        private ImportAccess $importAccess,
     ) {
     }
 
@@ -64,6 +66,10 @@ final readonly class ImportController
             return new RedirectResponse($this->urls->generate('import.list'));
         }
 
+        if ($denied = $this->importAccess->check($import)) {
+            return $denied;
+        }
+
         $import->setLocale($this->repository->defaultLocale());
 
         return new Response($this->twig->render('@BackOfficeDefaultTwig/import/edit.html.twig', [
@@ -74,8 +80,8 @@ final readonly class ImportController
             'allowed_extensions' => implode(', ', $this->importHandler->getAcceptedExtensions()),
             'allowed_mime_types' => implode(', ', $this->importHandler->getAcceptedMimeTypes()),
             'has_template' => $this->importTemplateBuilder->columnsFor($import) !== [],
-            // Running an import needs the right to change the imports.
-            'can_import' => $this->access->can(AdminResources::IMPORT, AccessManager::UPDATE),
+            // Running an import needs the right to change the imports, and the one on what it writes.
+            'can_import' => $this->access->can(AdminResources::IMPORT, AccessManager::UPDATE) && $this->importAccess->mayRun($import),
         ]));
     }
 
@@ -92,6 +98,11 @@ final readonly class ImportController
             return new RedirectResponse($this->urls->generate('import.list'));
         }
 
+        // An import that writes data the right on the imports does not cover needs the update right on it.
+        if ($denied = $this->importAccess->check($import, AccessManager::UPDATE)) {
+            return $denied;
+        }
+
         return $this->launchAction->launch($import, $request);
     }
 
@@ -105,6 +116,10 @@ final readonly class ImportController
         $import = $this->importHandler->getImport($id);
         if ($import === null) {
             return new RedirectResponse($this->urls->generate('import.list'));
+        }
+
+        if ($denied = $this->importAccess->check($import)) {
+            return $denied;
         }
 
         if (!$this->importTemplateBuilder->isCsvAvailable()) {

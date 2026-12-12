@@ -16,11 +16,13 @@ namespace BackOfficeDefaultTwigBundle\Controller;
 
 use BackOfficeDefaultTwigBundle\DTO\Dashboard\DateRange;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
+use BackOfficeDefaultTwigBundle\Service\Purchasing\MarginScreens;
 use BackOfficeDefaultTwigBundle\Service\Report\ConversionReportProvider;
 use BackOfficeDefaultTwigBundle\Service\Report\CustomerReportProvider;
 use BackOfficeDefaultTwigBundle\Service\Report\CustomerReportsContext;
 use BackOfficeDefaultTwigBundle\Service\Report\SalesReportProvider;
 use BackOfficeDefaultTwigBundle\Service\Report\SalesReportsContext;
+use BackOfficeDefaultTwigBundle\Service\Report\StockReportProvider;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -30,13 +32,12 @@ use Twig\Environment;
 
 final class ReportsController
 {
-    private const TABS = [ConversionReportProvider::TAB_FUNNEL, ConversionReportProvider::TAB_SEARCH];
-
     public function __construct(
         private readonly AdminAccessChecker $access,
         private readonly ConversionReportProvider $conversionReports,
         private readonly CustomerReportProvider $customerReports,
         private readonly SalesReportProvider $salesReports,
+        private readonly StockReportProvider $stockReports,
         private readonly Environment $twig,
     ) {
     }
@@ -49,20 +50,11 @@ final class ReportsController
         }
 
         $range = DateRange::fromPreset((string) $request->query->get('period', DateRange::PRESET_THIRTY_DAYS));
-        $currentTab = (string) $request->query->get('current_tab', ConversionReportProvider::TAB_FUNNEL);
-        if (!\in_array($currentTab, self::TABS, true)) {
-            $currentTab = ConversionReportProvider::TAB_FUNNEL;
-        }
-
-        $report = $this->conversionReports->compute($range, $request->getLocale(), $currentTab);
-
-        if ($report->searchLog === null) {
-            $currentTab = ConversionReportProvider::TAB_FUNNEL;
-        }
+        $report = $this->conversionReports->compute($range, $request->getLocale());
 
         return new Response($this->twig->render('@BackOfficeDefaultTwig/reports/conversion.html.twig', [
             'report' => $report,
-            'current_tab' => $currentTab,
+            'current_tab' => ConversionReportProvider::TAB_FUNNEL,
         ]));
     }
 
@@ -155,6 +147,54 @@ final class ReportsController
         return new Response($this->twig->render('@BackOfficeDefaultTwig/reports/customers.html.twig', [
             'report' => $report,
             'current_tab' => $tab,
+        ]));
+    }
+
+    #[Route('/admin/reports/stock/valuation', name: StockReportProvider::ROUTE_VALUATION, methods: ['GET'])]
+    public function stockValuation(Request $request): Response
+    {
+        return $this->stock(StockReportProvider::TAB_VALUATION, $request);
+    }
+
+    #[Route('/admin/reports/stock/rotation', name: StockReportProvider::ROUTE_ROTATION, methods: ['GET'])]
+    public function stockRotation(Request $request): Response
+    {
+        return $this->stock(StockReportProvider::TAB_ROTATION, $request);
+    }
+
+    #[Route('/admin/reports/stock/dormant', name: StockReportProvider::ROUTE_DORMANT, methods: ['GET'])]
+    public function stockDormant(Request $request): Response
+    {
+        return $this->stock(StockReportProvider::TAB_DORMANT, $request);
+    }
+
+    private function stock(string $tab, Request $request): Response
+    {
+        if ($denied = $this->access->check(AdminResources::PRODUCT, [], AccessManager::VIEW)) {
+            return $denied;
+        }
+
+        $days = filter_var($request->query->getString('days'), \FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => StockReportProvider::DORMANT_DAYS_MAX]]);
+        // A number of days typed out of range is replaced by the default, and the screen says so.
+        $daysRefused = false === $days && $request->query->has('days');
+        $days = false === $days ? StockReportProvider::DORMANT_DAYS_DEFAULT : $days;
+
+        $report = $this->stockReports->compute(
+            $tab,
+            DateRange::fromRequest($request),
+            $request->query->getInt('page', 1),
+            $request->getLocale(),
+            $request->query->getString('dir') ?: null,
+            $request->query->getString('method') ?: null,
+            $days,
+            $this->access->canView(MarginScreens::RESOURCE),
+        );
+
+        return new Response($this->twig->render('@BackOfficeDefaultTwig/reports/stock.html.twig', [
+            'report' => $report,
+            'current_tab' => $tab,
+            'days' => $days,
+            'days_refused' => $daysRefused && StockReportProvider::TAB_DORMANT === $tab,
         ]));
     }
 }

@@ -56,6 +56,10 @@ final class ProductCombinationStockSettingsTest extends WebIntegrationTestCase
             );
         }
 
+        if (!method_exists(ProductSaleElements::class, 'getPurchasePrice')) {
+            self::markTestSkipped('The core of this checkout predates the purchase price of a combination.');
+        }
+
         if (!enum_exists(OutOfStockPolicy::class)) {
             self::markTestSkipped('The core of this checkout predates the stock settings.');
         }
@@ -169,6 +173,74 @@ final class ProductCombinationStockSettingsTest extends WebIntegrationTestCase
         self::assertNull($this->freshSaleElement($foreign)->getRestockDate(), 'The line of another product is not written.');
     }
 
+    public function testThePurchasePriceIsSavedClearedAndKeptAsZero(): void
+    {
+        $this->loginFullAdmin();
+        [$product, $pse] = $this->productWithACombination();
+
+        $this->postGrid($product, [$pse], ['purchase_price' => ['12.5']]);
+        self::assertSame(302, $this->client->getResponse()->getStatusCode());
+        self::assertSame(12.5, (float) $this->freshSaleElement($pse)->getPurchasePrice());
+
+        $this->postGrid($product, [$pse], ['purchase_price' => ['0']]);
+        self::assertNotNull($this->freshSaleElement($pse)->getPurchasePrice(), 'A purchase price of 0 is a cost of zero, not an absence.');
+        self::assertSame(0.0, (float) $this->freshSaleElement($pse)->getPurchasePrice());
+
+        $this->postGrid($product, [$pse], ['purchase_price' => ['']]);
+        self::assertNull($this->freshSaleElement($pse)->getPurchasePrice(), 'An empty field goes back to "not entered".');
+    }
+
+    public function testAFormThatSendsNoPurchasePriceLeavesItAlone(): void
+    {
+        $this->loginFullAdmin();
+        [$product, $pse] = $this->productWithACombination();
+        $pse->setPurchasePrice('7.25')->save($this->getPropelConnection());
+
+        $this->postGrid($product, [$pse], []);
+
+        self::assertSame(302, $this->client->getResponse()->getStatusCode());
+        self::assertSame(7.25, (float) $this->freshSaleElement($pse)->getPurchasePrice());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function invalidPurchasePrices(): iterable
+    {
+        yield 'negative' => ['-1'];
+        yield 'text' => ['cheap'];
+    }
+
+    #[DataProvider('invalidPurchasePrices')]
+    public function testAnInvalidPurchasePriceIsNotSavedAndNamedWhileTheOtherRowIsSaved(string $invalid): void
+    {
+        $this->loginFullAdmin();
+        [$product, $pse] = $this->productWithACombination();
+        $pse->setPurchasePrice('7.25')->save($this->getPropelConnection());
+        $other = $this->unpricedCombinationOf($product);
+
+        $this->postGrid($product, [$pse, $other], ['purchase_price' => [$invalid, '3']], ['25', '12.5']);
+
+        self::assertSame(302, $this->client->getResponse()->getStatusCode());
+        self::assertSame(7.25, (float) $this->freshSaleElement($pse)->getPurchasePrice(), 'The invalid row keeps its price.');
+        self::assertSame(3.0, (float) $this->freshSaleElement($other)->getPurchasePrice());
+        $this->client->followRedirect();
+        self::assertStringContainsString($pse->getRef(), $this->client->getCrawler()->filter('[data-testid="bo-flash-danger"]')->text(''));
+    }
+
+    public function testTheGridShowsThePurchasePriceWithoutTrailingZerosAndEmptyWhenNotEntered(): void
+    {
+        $this->loginFullAdmin();
+        [$product, $pse] = $this->productWithACombination();
+        $other = $this->unpricedCombinationOf($product);
+        $pse->setPurchasePrice('12.500000')->save($this->getPropelConnection());
+
+        $crawler = $this->client->request('GET', '/admin/products/combinations/tab?product_id='.$product->getId());
+
+        self::assertSame('12.5', $crawler->filter('input[name="purchase_price['.$pse->getId().']"]')->attr('value'));
+        self::assertSame('', $crawler->filter('input[name="purchase_price['.$other->getId().']"]')->attr('value'), 'Not entered is not a cost of 0.');
+    }
+
     public function testAnEmptyFieldClearsTheSetting(): void
     {
         $this->loginFullAdmin();
@@ -275,6 +347,52 @@ final class ProductCombinationStockSettingsTest extends WebIntegrationTestCase
         );
     }
 
+    public function testOrderingFromTheSupplierIsRefusedOnACombinationWithoutSupplier(): void
+    {
+        $this->skipWithoutOrderingFromTheSupplier();
+        $this->loginFullAdmin();
+        [$product, $pse] = $this->productWithACombination();
+
+        $this->postGrid($product, [$pse], ['out_of_stock_policy' => ['3']]);
+
+        self::assertSame(0, $this->freshSaleElement($pse)->getOutOfStockPolicy(), 'Nobody to order from: the mode is refused.');
+        $this->client->followRedirect();
+        $danger = $this->client->getCrawler()->filter('[data-testid="bo-flash-danger"]')->text('');
+        self::assertStringContainsString((string) $pse->getRef(), $danger);
+        self::assertStringContainsString('link an active supplier still ordered from to it (Suppliers tab)', $danger, 'The wording of the back office, translated.');
+    }
+
+    public function testOrderingFromTheSupplierIsRefusedWhenItsOnlySupplierIsInactive(): void
+    {
+        $this->skipWithoutOrderingFromTheSupplier();
+        $this->loginFullAdmin();
+        [$product, $pse] = $this->productWithACombination();
+        $supplier = (new \Thelia\Model\Supplier())->setName('Inactive')->setCurrencyId((int) $this->defaultCurrency()->getId())->setActive(0);
+        $supplier->save($this->getPropelConnection());
+        (new \Thelia\Model\ProductSaleElementsSupplier())->setSupplierId((int) $supplier->getId())->setProductSaleElementsId((int) $pse->getId())->setIsMain(1)->save($this->getPropelConnection());
+
+        $this->postGrid($product, [$pse], ['out_of_stock_policy' => ['3']]);
+
+        self::assertSame(0, $this->freshSaleElement($pse)->getOutOfStockPolicy(), 'An inactive supplier is nobody to order from.');
+    }
+
+    public function testOrderingFromTheSupplierIsSavedOnACombinationWithASupplier(): void
+    {
+        $this->skipWithoutOrderingFromTheSupplier();
+        $this->loginFullAdmin();
+        [$product, $pse] = $this->productWithACombination();
+        $supplier = (new \Thelia\Model\Supplier())->setName('Ordered at each sale')->setCurrencyId((int) $this->defaultCurrency()->getId());
+        $supplier->save($this->getPropelConnection());
+        (new \Thelia\Model\ProductSaleElementsSupplier())->setSupplierId((int) $supplier->getId())->setProductSaleElementsId((int) $pse->getId())->setIsMain(1)->save($this->getPropelConnection());
+
+        $this->postGrid($product, [$pse], ['out_of_stock_policy' => ['3']]);
+
+        self::assertSame(3, $this->freshSaleElement($pse)->getOutOfStockPolicy());
+        $crawler = $this->client->request('GET', '/admin/products/combinations/tab?product_id='.$product->getId());
+        $row = \sprintf('tbody[data-testid="combinations-row-%d"]', $pse->getId());
+        self::assertSame('Sell and order from the supplier', trim($crawler->filter($row.' select[name^="out_of_stock_policy["] option[selected]')->text()));
+    }
+
     public function testAProductWithoutCombinationSavesAndClearsTheStockSettings(): void
     {
         $this->loginFullAdmin();
@@ -340,7 +458,11 @@ final class ProductCombinationStockSettingsTest extends WebIntegrationTestCase
 
         $row = \sprintf('tbody[data-testid="combinations-row-%d"]', $pse->getId());
         $options = $crawler->filter($row.' select[name^="out_of_stock_policy["] option');
-        self::assertSame(['0', '1', '2'], $options->each(static fn ($option): string => (string) $option->attr('value')));
+        self::assertSame(
+            array_map(static fn (OutOfStockPolicy $policy): string => (string) $policy->value, OutOfStockPolicy::cases()),
+            $options->each(static fn ($option): string => (string) $option->attr('value')),
+            'Every mode of the core is offered, the ones it adds included.',
+        );
         self::assertSame('2', $crawler->filter($row.' select[name^="out_of_stock_policy["] option[selected]')->attr('value'));
         self::assertSame('10', $crawler->filter($row.' input[name^="preorder_limit["]')->attr('value'));
         self::assertSame('2031-03-15', $crawler->filter($row.' input[name^="restock_date["]')->attr('value'));
@@ -477,6 +599,13 @@ final class ProductCombinationStockSettingsTest extends WebIntegrationTestCase
             'tax_rule' => $product->getTaxRuleId(),
             'default_pse' => $pse->getId(),
         ] + CombinationGridFields::of([[$pse, $settings + ['reference' => $pse->getRef(), 'quantity' => 7]]]));
+    }
+
+    private function skipWithoutOrderingFromTheSupplier(): void
+    {
+        if (null === OutOfStockPolicy::tryFrom(3) || !class_exists(\Thelia\Domain\Purchasing\Supplier\OrderingSupplierResolver::class)) {
+            self::markTestSkipped('The core does not order from the suppliers at each sale yet.');
+        }
     }
 
     private function loginFullAdmin(): void

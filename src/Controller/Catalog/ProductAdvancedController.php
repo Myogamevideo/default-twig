@@ -28,6 +28,7 @@ use BackOfficeDefaultTwigBundle\Service\Product\ReferenceUnitPricePresenter;
 use BackOfficeDefaultTwigBundle\Service\Product\SaleUnitValuesContextBuilder;
 use BackOfficeDefaultTwigBundle\Service\Product\StockSettingsSubmission;
 use BackOfficeDefaultTwigBundle\Service\Product\UnknownUnitCodeException;
+use BackOfficeDefaultTwigBundle\Service\Purchasing\MarginScreens;
 use BackOfficeDefaultTwigBundle\Service\SaleUnit\RestrictedAdminGuard;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -63,6 +64,7 @@ use Thelia\Domain\Catalog\Quantity\QuantityRefusedException;
 use Thelia\Domain\Catalog\Quantity\QuantityRule;
 use Thelia\Domain\Catalog\Quantity\ReferenceUnitPriceCalculator;
 use Thelia\Domain\Catalog\Quantity\UnreadableQuantityException;
+use Thelia\Domain\Purchasing\Supplier\OrderingSupplierResolver;
 use Thelia\Model\AccessoryQuery;
 use Thelia\Model\Attribute;
 use Thelia\Model\AttributeAvQuery;
@@ -108,6 +110,8 @@ final class ProductAdvancedController
     private const PSE_THUMBNAIL_WIDTH = 200;
     private const PSE_THUMBNAIL_HEIGHT = 200;
     private const ASSOCIATION_SEARCH_LIMIT = 20;
+    /** The value of OutOfStockPolicy::OrderFromSupplier, written as a number for a core that does not have it yet. */
+    private const ORDER_FROM_SUPPLIER_POLICY = 3;
 
     public function __construct(
         private readonly AdminFormAction $action,
@@ -128,6 +132,7 @@ final class ProductAdvancedController
         private readonly ReferenceUnitPriceCalculator $referenceUnitPrices,
         private readonly ReferenceUnitPricePresenter $referenceUnitPricePresenter,
         private readonly ReferencePriceLineWriter $referencePriceLines,
+        private readonly MarginScreens $margins,
     ) {
     }
 
@@ -856,6 +861,8 @@ final class ProductAdvancedController
         $preorderLimits = $form->all('preorder_limit');
         $restockDates = $form->all('restock_date');
         $lowStockThresholds = $form->all('low_stock_threshold');
+        // The purchase price is written only by an administrator with the update right on the purchase prices.
+        $purchasePrices = $this->access->canUpdate(MarginScreens::RESOURCE) ? $form->all('purchase_price') : [];
         $combinationIds = $this->combinationIdsOf($product);
         $saved = [];
 
@@ -876,9 +883,15 @@ final class ProductAdvancedController
                 self::onLineOf($preorderLimits, $place, $pseId),
                 self::onLineOf($restockDates, $place, $pseId),
                 self::onLineOf($lowStockThresholds, $place, $pseId),
+                self::onLineOf($purchasePrices, $place, $pseId),
             );
             if (!$stockSettings->isValid()) {
                 $invalidStockSettings[] = $this->referenceOf($reference, $pseId);
+                continue;
+            }
+
+            if (!self::mayBeOrderedFromSupplier(self::onLineOf($outOfStockPolicies, $place, $pseId), $pseId)) {
+                $this->identifierNotices->refusedOrderingWithoutSupplier($this->referenceOf($reference, $pseId));
                 continue;
             }
 
@@ -933,11 +946,15 @@ final class ProductAdvancedController
             } catch (QuantityRefusedException|UnreadableQuantityException $refusal) {
                 // A stock with more decimals than the combination is now sold with.
                 $this->identifierNotices->refusedRow($this->referenceOf($reference, $pseId), $refusal);
+            } catch (\InvalidArgumentException $refusal) {
+                // Any other setting the core refuses (a mode it cannot apply, a negative limit): this row only.
+                $this->identifierNotices->refusedRow($this->referenceOf($reference, $pseId), $refusal);
             }
         }
 
         $this->identifierNotices->reportSharedCodes($saved);
         $this->noticeUnpricedCombinations($request, $unpriced);
+        $this->noticePricesBelowCost($request, $saved, $currency === $this->defaultCurrencyId());
         $this->noticeInvalidStockSettings($request, $invalidStockSettings);
 
         return new RedirectResponse($this->urls->generate(self::EDIT_ROUTE, ['product_id' => $productId, 'current_tab' => 'pse']));
@@ -988,6 +1005,16 @@ final class ProductAdvancedController
         $context['group_prices'] = $this->access->canView(AdminResources::CUSTOMER_GROUP)
             ? $this->groupPricesContextBuilder->build($context['pse_rows'], $context['currency']['id'], $request->getLocale())
             : null;
+        // The purchase price of each combination, in the fold of its line: shown with the right on the
+        // purchase prices, written with its update right, as on the suppliers tab.
+        $context['purchase_price_supported'] = $context['purchase_price_supported'] && $this->access->canView(MarginScreens::RESOURCE);
+        $context['purchase_price_editable'] = $context['purchase_price_supported'] && $this->access->canUpdate(MarginScreens::RESOURCE);
+        // Shown beside the prices for an administrator who may see the purchase prices, null otherwise.
+        $context['combination_margins'] = $this->margins->ofCombinations(
+            [...$context['pse_rows'], ...(null !== $context['default_pse'] ? [$context['default_pse']] : [])],
+            $context['currency']['is_default'],
+            1 === $product->getIsBundle() ? (int) $product->getId() : null,
+        );
         // The grid prices every sale unit at once: it is read-only for a restricted administrator.
         $context['other_prices_tab'] = (string) ($request->query->get('other_prices_tab') ?? $this->requestStack->getMainRequest()?->query->get('other_prices_tab', ''));
         $context['group_prices_can_edit'] = !$this->restricted->isRestricted()
@@ -1505,6 +1532,23 @@ final class ProductAdvancedController
     }
 
     /**
+     * Ordering from the supplier at each sale (mode 3) needs a linked supplier, active and still
+     * ordered from, unless the combination already has the mode: nothing is changed behind the
+     * merchant.
+     */
+    private static function mayBeOrderedFromSupplier(mixed $askedPolicy, int $pseId): bool
+    {
+        if (!\is_scalar($askedPolicy) || self::ORDER_FROM_SUPPLIER_POLICY !== (int) $askedPolicy) {
+            return true;
+        }
+
+        $stored = ProductSaleElementsQuery::create()->filterById($pseId)->select('OutOfStockPolicy')->findOne();
+
+        return self::ORDER_FROM_SUPPLIER_POLICY === (int) $stored
+            || null !== (new OrderingSupplierResolver())->forSaleElement($pseId);
+    }
+
+    /**
      * A field of the fold posted by place (mpn[], out_of_stock_policy[]) by an older copy of its section is a list:
      * the value of a line is at its place. Named by the combination (mpn[12]), it is at the id.
      *
@@ -1543,6 +1587,35 @@ final class ProductAdvancedController
             $session->getFlashBag()->add('danger', $this->translator->trans(
                 'Not saved until a price is entered: %references%.',
                 ['%references%' => implode(', ', $references)],
+            ));
+        }
+    }
+
+    /**
+     * A price or a promotion price saved under the cost of its combination: a warning, the save stands.
+     *
+     * @param list<int> $savedIds
+     */
+    private function noticePricesBelowCost(Request $request, array $savedIds, bool $defaultCurrency): void
+    {
+        if (!$request->hasSession()) {
+            return;
+        }
+
+        $labels = [];
+        foreach ($this->margins->belowCost($savedIds, $defaultCurrency) as $loss) {
+            $labels[] = $loss['reference'].($loss['salePrice'] && !$loss['price'] ? ' ('.$this->translator->trans('sale price').')' : '');
+        }
+
+        if ($labels === []) {
+            return;
+        }
+
+        $session = $request->getSession();
+        if ($session instanceof FlashBagAwareSessionInterface) {
+            $session->getFlashBag()->add('warning', $this->translator->trans(
+                'Price below the cost, saved all the same: %references%. Selling at a loss is regulated by law in France.',
+                ['%references%' => implode(', ', $labels)],
             ));
         }
     }

@@ -22,9 +22,11 @@ use BackOfficeDefaultTwigBundle\Controller\Credit\CustomerAccountController;
 use BackOfficeDefaultTwigBundle\Controller\Credit\SettlementController;
 use BackOfficeDefaultTwigBundle\Controller\Credit\TradeTermsAssignmentController;
 use BackOfficeDefaultTwigBundle\Controller\Credit\TradeTermsController;
+use BackOfficeDefaultTwigBundle\Controller\OrderApproval\OrderApprovalController;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFailureMessage;
 use BackOfficeDefaultTwigBundle\Service\Company\CompanyWriteGate;
 use BackOfficeDefaultTwigBundle\Service\Credit\CreditWriteGate;
+use BackOfficeDefaultTwigBundle\Service\OrderApproval\OrderApprovalDecisionGate;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Finder\Finder;
@@ -48,25 +50,25 @@ final class BackOfficeTranslationTest extends TestCase
 
     /** The texts each catalogue lacks, as measured when it was last changed. */
     private const KNOWN_GAPS = [
-        'ar_SA' => 2457,
-        'cs_CZ' => 2309,
-        'de_DE' => 2296,
-        'el_GR' => 2457,
-        'es_ES' => 2238,
-        'fa_IR' => 2457,
-        'he_IL' => 2457,
-        'hu_HU' => 2457,
-        'id_ID' => 2457,
-        'it_IT' => 2238,
-        'nl_NL' => 2309,
-        'pl_PL' => 2457,
-        'pt_BR' => 2457,
-        'pt_PT' => 2457,
-        'ru_RU' => 2309,
-        'sk_SK' => 2457,
-        'tr_TR' => 2457,
-        'uk_UA' => 2457,
-        'zh_CN' => 2457,
+        'ar_SA' => 2978,
+        'cs_CZ' => 2830,
+        'de_DE' => 2706,
+        'el_GR' => 2978,
+        'es_ES' => 2758,
+        'fa_IR' => 2978,
+        'he_IL' => 2978,
+        'hu_HU' => 2978,
+        'id_ID' => 2978,
+        'it_IT' => 2758,
+        'nl_NL' => 2829,
+        'pl_PL' => 2978,
+        'pt_BR' => 2977,
+        'pt_PT' => 2977,
+        'ru_RU' => 2830,
+        'sk_SK' => 2978,
+        'tr_TR' => 2978,
+        'uk_UA' => 2978,
+        'zh_CN' => 2978,
     ];
 
     #[DataProvider('catalogues')]
@@ -212,6 +214,26 @@ final class BackOfficeTranslationTest extends TestCase
             'Company added.',
             'The credit limit is an amount, zero or more.',
             'The free delivery threshold is an amount, zero or more.',
+        ]));
+    }
+
+    /**
+     * The order approval screens: the names of the actions their controller passes to the gate,
+     * and the messages the gate shows once an action went through. French is complete; the other
+     * catalogues are counted by KNOWN_GAPS, as for every text.
+     */
+    public function testTheTextsOfTheOrderApprovalScreensNamedApartAreInFrench(): void
+    {
+        self::assertSame([], self::missingFrom('fr_FR', [
+            OrderApprovalDecisionGate::GENERIC_FAILURE,
+            OrderApprovalController::ACCEPT_LABEL,
+            OrderApprovalController::REJECT_LABEL,
+            OrderApprovalController::EXTEND_LABEL,
+            OrderApprovalController::CLOSE_LABEL,
+            'Approval request accepted.',
+            'Approval request rejected.',
+            'Approval request extended.',
+            'Approval request closed.',
         ]));
     }
 

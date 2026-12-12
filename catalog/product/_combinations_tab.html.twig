@@ -133,6 +133,7 @@
                         out0: 'Out of stock, sales are blocked.'|trans,
                         out1: 'Out of stock, sales go on.'|trans,
                         out2: 'Out of stock, preorder open, %limit% at most.'|trans,
+                        out3: 'Out of stock, sales go on and are ordered from the supplier.'|trans,
                     } %}
                     <div class="table-responsive bo-combinations-scroll">
                         <table class="table table-borderless bo-card-table bo-combinations-grid{{ simple ? ' bo-combinations-grid--simple' }}" data-testid="combinations-table"
@@ -173,15 +174,28 @@
                             {% for row in simple ? [default_pse] : pse_rows %}
                                 {% set idx = loop.index0 %}
                                 {% set field_id = 'combination-' ~ row.id %}
+                                {% set row_margin = combination_margins[row.id]|default(null) %}
                                 <tbody data-testid="combinations-row-{{ row.id }}" data-row-id="{{ row.id }}"
                                        data-bo-pse-price-with-tax-scope
-                                       data-controller="bo-virtual-toggle bo-combination-band bo-pse-reference-price" data-bo-virtual-toggle-mode-value="readonly"
+                                       data-controller="bo-virtual-toggle bo-combination-band bo-pse-reference-price{% if row_margin %} bo-pse-margin{% endif %}" data-bo-virtual-toggle-mode-value="readonly"
+                                       {%- if row_margin %}
+                                       data-bo-pse-margin-cost-value="{{ row_margin.cost }}"
+                                       data-bo-pse-margin-currency-value="{{ currency.code }}"
+                                       data-bo-pse-margin-price-selector-value="#{{ field_id }}-price"
+                                       data-bo-pse-margin-sale-price-selector-value="#{{ field_id }}-sale-price"
+                                       data-bo-pse-margin-onsale-selector-value="#{{ field_id }}-onsale"
+                                       data-bo-pse-margin-markup-label-value="{{ 'Markup rate'|trans }}"
+                                       data-bo-pse-margin-coefficient-label-value="{{ 'Coefficient'|trans }}"
+                                       data-bo-pse-margin-markup-rate-error-value="{{ 'A markup rate must be below 100 %.'|trans }}"
+                                       data-bo-pse-margin-coefficient-error-value="{{ 'A coefficient must be a number above zero.'|trans }}"
+                                       {%- endif %}
                                        data-bo-combination-band-reserved-value="{{ row.sellable.reserved|default(0) }}"
                                        data-bo-combination-band-carts-value="{{ row.sellable.cart_count|default(0) }}"
                                        data-bo-combination-band-expiry-value="{{ row.sellable.next_expiry|default(null) ? row.sellable.next_expiry|date('Y-m-d H:i') }}"
                                        data-bo-combination-band-measured-value="{{ row.sellable is not null ? 'true' : 'false' }}"
                                        data-bo-combination-band-shop-threshold-value="{{ default_low_stock_threshold }}"
                                        data-bo-combination-band-unlimited-policy-value="{{ unlimited_policy }}"
+                                       data-bo-combination-band-without-limit-policies-value="{{ without_limit_policies|default([unlimited_policy])|json_encode|e('html_attr') }}"
                                        data-bo-combination-band-limited-policy-value="{{ limited_policy }}"
                                        data-bo-pse-reference-price-calc-url-value="{{ path('admin.product.calculate-reference-price') }}"
                                        data-bo-pse-reference-price-price-selector-value="#{{ field_id }}-price"
@@ -282,6 +296,29 @@
                                                        data-action="blur->bo-pse-price-with-tax#onPriceExclBlur">
                                                 <span class="input-group-text">{{ currency.symbol }}</span>
                                             </div>
+                                            {% if row_margin %}{{ _self.margin_line(row_margin.price, currency.code, 'price', row.id) }}{% endif %}
+                                            {% if row_margin and is_granted('UPDATE', 'admin.product') %}
+                                                {# Fields without a name: they help to compute the price and are never submitted. #}
+                                                <div class="input-group input-group-sm mt-1" data-testid="combinations-from-cost-{{ row.id }}">
+                                                    <select class="form-select" aria-label="{{ 'Target to set the price from the cost'|trans }}"
+                                                            data-bo-pse-margin-target="helperMode" data-action="change->bo-pse-margin#fromCost">
+                                                        <option value="coefficient">{{ 'Coefficient'|trans }}</option>
+                                                        <option value="markup_rate">{{ 'Markup rate (%)'|trans }}</option>
+                                                    </select>
+                                                    <input type="text" inputmode="decimal" autocomplete="off" class="form-control text-end"
+                                                           placeholder="{{ 'From the cost'|trans }}" aria-label="{{ 'Coefficient or markup rate to set the price from the cost'|trans }}"
+                                                           data-bo-pse-margin-target="helperValue" data-action="input->bo-pse-margin#fromCost"
+                                                           data-testid="combinations-from-cost-value-{{ row.id }}">
+                                                </div>
+                                                <div class="small text-danger text-wrap" hidden data-bo-pse-margin-target="helperError" data-testid="combinations-from-cost-error-{{ row.id }}"></div>
+                                            {% endif %}
+                                            {% if row_margin and is_granted('UPDATE', 'admin.product') %}
+                                                {# Shown by bo-pse-margin while the price typed is under the cost: hidden as rendered. #}
+                                                <div class="small text-warning-emphasis text-wrap" hidden data-bo-pse-margin-target="lossNotice" data-testid="combinations-loss-notice-{{ row.id }}">
+                                                    <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                                                    {{ 'Price under the cost. Selling at a loss is regulated by law in France.'|trans }}
+                                                </div>
+                                            {% endif %}
                                         </td>
                                         <td>
                                             <div class="input-group input-group-sm">
@@ -346,6 +383,13 @@
                                                        data-action="blur->bo-pse-price-with-tax#onSalePriceExclBlur">
                                                 <span class="input-group-text">{{ currency.symbol }}</span>
                                             </div>
+                                            {% if row_margin %}{{ _self.margin_line(row.onsale ? row_margin.salePrice : null, currency.code, 'salePrice', row.id) }}{% endif %}
+                                            {% if row_margin and is_granted('UPDATE', 'admin.product') %}
+                                                <div class="small text-warning-emphasis text-wrap" hidden data-bo-pse-margin-target="saleLossNotice" data-testid="combinations-sale-loss-notice-{{ row.id }}">
+                                                    <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                                                    {{ 'Sale price under the cost. Selling at a loss is regulated by law in France.'|trans }}
+                                                </div>
+                                            {% endif %}
                                         </td>
                                         <td class="bo-combinations-grid__promo bo-combinations-grid__promo--end">
                                             <div class="input-group input-group-sm">
@@ -376,7 +420,7 @@
                                     </tr>
                                     {% set stock_unit = row.quantity_decimals > 0 ? row.unit_code : null %}
                                     {% if row.quantity <= 0 %}
-                                        {% set low_text = band_texts['out' ~ row.out_of_stock_policy]|replace({ '%limit%': row.preorder_limit|default(0)|format_quantity(row.quantity_decimals, stock_unit) }) %}
+                                        {% set low_text = (band_texts['out' ~ row.out_of_stock_policy] ?? band_texts.out1)|replace({ '%limit%': row.preorder_limit|default(0)|format_quantity(row.quantity_decimals, stock_unit) }) %}
                                     {% else %}
                                         {% set low_text = (row.low_stock_threshold is null ? band_texts.lowShop : band_texts.low)|replace({ '%stock%': row.quantity|format_quantity(row.quantity_decimals, stock_unit), '%threshold%': row.low_stock_threshold_applied|default(0)|format_quantity(row.quantity_decimals, stock_unit) }) %}
                                     {% endif %}
@@ -400,7 +444,7 @@
                                             <div class="bo-combinations-grid__fold">
                                                 <fieldset class="bo-combinations-grid__fold-section" data-testid="combinations-fold-stock-{{ row.id }}">
                                                     <legend>{{ 'At zero stock and restock'|trans }}</legend>
-                                                    {{ include('@BackOfficeDefaultTwig/catalog/product/_combination_stock_fields.html.twig', { row: row, field_id: field_id, stock_policies: stock_policies, limited_policy: limited_policy, default_low_stock_threshold: default_low_stock_threshold }, with_context = false) }}
+                                                    {{ include('@BackOfficeDefaultTwig/catalog/product/_combination_stock_fields.html.twig', { row: row, field_id: field_id, stock_policies: stock_policies, limited_policy: limited_policy, default_low_stock_threshold: default_low_stock_threshold, purchase_price_supported: purchase_price_supported, purchase_price_editable: purchase_price_editable|default(false), purchase_price_currency_symbol: purchase_price_currency_symbol }, with_context = false) }}
                                                 </fieldset>
                                                 <fieldset class="bo-combinations-grid__fold-section" data-testid="combinations-fold-quantities-{{ row.id }}">
                                                     <legend>{{ 'Quantities and units'|trans }}</legend>
@@ -866,3 +910,15 @@
 
     {{ safe_hook('product.combinations-tab.bottom', { product: product.id }) }}
 </div>
+
+{# The margin of a price, shown under it and computed again as it is typed (bo-pse-margin): never a field, so never submitted. #}
+{% macro margin_line(margin, currency, target, row_id) %}
+    <small class="d-block text-muted text-end bo-combinations-grid__margin" title="{{ 'Margin excl. tax against the cost of the combination'|trans }}"
+           data-bo-pse-margin-target="{{ target }}" data-testid="combinations-margin-{{ target == 'price' ? 'price' : 'sale-price' }}-{{ row_id }}">
+        {%- if margin is not null -%}
+            {{ margin.amount|format_currency(currency) }}
+            {%- if margin.markupRate is not null %} · {{ 'Markup rate'|trans }} {{ margin.markupRate|format_number({fraction_digit: 2}) }} %{% endif %}
+            {%- if margin.coefficient is not null %} · {{ 'Coefficient'|trans }} {{ margin.coefficient|format_number({fraction_digit: 2}) }}{% endif %}
+        {%- endif -%}
+    </small>
+{% endmacro %}
