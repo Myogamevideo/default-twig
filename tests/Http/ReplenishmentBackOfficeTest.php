@@ -313,6 +313,39 @@ final class ReplenishmentBackOfficeTest extends WebIntegrationTestCase
         self::assertStringContainsString('bo-replenishment', (string) $form->attr('data-controller'), 'the preview keeps its controller');
     }
 
+    public function testTheOrderedQuantityLeavesTheDraftsOutAndShowsThemInABadge(): void
+    {
+        $supplier = $this->supplier('Replenishment ordered');
+        $mixed = $this->stocked(0.0);
+        $draftOnly = $this->stocked(0.0);
+        $plain = $this->stocked(0.0);
+        foreach ([$mixed, $draftOnly, $plain] as $article) {
+            $this->link($supplier, $article);
+        }
+        $service = $this->getService(SupplierOrderService::class);
+        $sent = $service->createDraft($supplier->getId());
+        $service->addLine($sent->getId(), $mixed->getId(), 10.0, 'en_US');
+        $service->markSent($sent->getId(), new \DateTimeImmutable('today'));
+        $draft = $service->createDraft($supplier->getId());
+        $service->addLine($draft->getId(), $mixed->getId(), 4.0, 'en_US');
+        $service->addLine($draft->getId(), $draftOnly->getId(), 4.0, 'en_US');
+
+        foreach (['en_US' => ['Ordered', '4 in draft'], 'fr_FR' => ['Commandé', '4']] as $locale => [$header, $badge]) {
+            $crawler = $this->client->request('GET', self::LIST_URL.'?lang='.$locale);
+            $cell = static fn (ProductSaleElements $article, string $testid) => $crawler->filter(\sprintf('[data-combination="%d"] [data-testid="%s"]', $article->getId(), $testid));
+
+            self::assertSame(200, $this->client->getResponse()->getStatusCode(), $locale);
+            self::assertStringContainsString($header, $crawler->filter('thead')->text(), $locale);
+            self::assertStringNotContainsString('%quantity%', (string) $crawler->html(), $locale.': no raw key');
+            self::assertSame('10', preg_replace('/\D.*$/s', '', trim($cell($mixed, 'replenishment-line-expected')->text())), $locale.': ordered without the draft');
+            self::assertStringContainsString($badge, $cell($mixed, 'replenishment-line-in-draft')->text(), $locale);
+            self::assertSame('0', preg_replace('/\D.*$/s', '', trim($cell($draftOnly, 'replenishment-line-expected')->text())), $locale.': a draft alone orders nothing');
+            self::assertCount(1, $cell($draftOnly, 'replenishment-line-in-draft'), $locale);
+            self::assertCount(0, $cell($plain, 'replenishment-line-in-draft'), $locale.': no draft, no badge');
+            self::assertStringNotContainsString($locale === 'en_US' ? 'Expected' : 'Attendu', $crawler->filter('thead')->text(), $locale);
+        }
+    }
+
     /**
      * @param array<string, string> $values
      */

@@ -88,6 +88,9 @@ final readonly class ProductSupplierController
             'open_order_lines' => $this->access->can(SupplierOrderWriteGate::RESOURCE, AccessManager::VIEW)
                 ? $this->orderPresenter->productLines($this->orders->openLinesOfProduct($productId), $locale)
                 : [],
+            'expected_quantities' => $this->access->can(SupplierOrderWriteGate::RESOURCE, AccessManager::VIEW)
+                ? $this->orderPresenter->productQuantities(array_map(static fn (array $combination): int => $combination['id'], $combinations), $locale)
+                : [],
         ]));
     }
 

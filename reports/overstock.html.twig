@@ -121,7 +121,7 @@
                             <tr>
                                 {{ _self.sort_header(report, 'reference', 'Article'|trans, '') }}
                                 <th scope="col" class="text-wrap text-end">{{ 'Stock'|trans }}</th>
-                                <th scope="col" class="text-wrap text-end">{{ 'On order'|trans }}</th>
+                                <th scope="col" class="text-wrap text-end">{{ 'Ordered'|trans }}</th>
                                 <th scope="col" class="text-wrap text-end">{{ 'Sales per day'|trans }}</th>
                                 {{ _self.sort_header(report, 'coverage', 'Days of coverage'|trans, 'text-end') }}
                                 {{ _self.sort_header(report, 'surplus', 'Surplus'|trans, 'text-end') }}
@@ -139,7 +139,13 @@
                                         <div class="small text-muted">{{ row.reference }}</div>
                                     </td>
                                     <td class="text-end">{{ row.stock|format_number({max_fraction_digit: 3}) }}</td>
-                                    <td class="text-end">{% if row.expected > 0 %}{{ row.expected|format_number({max_fraction_digit: 3}) }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
+                                    <td class="text-end" data-testid="overstock-expected">
+                                        {% include '@BackOfficeDefaultTwig/purchasing/_ordered_quantity.html.twig' with {
+                                            ordered: row.expected|format_number({max_fraction_digit: 3}),
+                                            draft: row.in_draft > 0 ? row.in_draft|format_number({max_fraction_digit: 3}) : null,
+                                            testid: 'overstock-in-draft'
+                                        } only %}
+                                    </td>
                                     <td class="text-end">{{ row.per_day|format_number({max_fraction_digit: 2}) }}</td>
                                     <td class="text-end fw-semibold" data-testid="overstock-coverage">{{ row.coverage_days|format_number({max_fraction_digit: 0}) }}</td>
                                     <td class="text-end" data-testid="overstock-surplus">{{ row.surplus|format_number({max_fraction_digit: 3}) }}</td>

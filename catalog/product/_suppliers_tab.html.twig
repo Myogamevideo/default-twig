@@ -39,6 +39,17 @@
                                 {{ combination.label ?: 'Default combination'|trans }}
                                 <span class="text-muted fw-normal ms-2">{{ combination.ref }}</span>
                                 <span class="text-muted fw-normal ms-2">{{ 'Stock: %quantity%'|trans({'%quantity%': combination.quantity}) }}</span>
+                                {% set expected = expected_quantities[combination.id] ?? null %}
+                                {% if expected %}
+                                    <span class="text-muted fw-normal ms-2">{{ 'Ordered'|trans }}</span>
+                                    <span class="fw-normal" data-testid="product-combination-ordered">
+                                        {% include '@BackOfficeDefaultTwig/purchasing/_ordered_quantity.html.twig' with {
+                                            ordered: expected.ordered|format_quantity(expected.decimals, expected.unit_code),
+                                            draft: expected.in_draft > 0 ? expected.in_draft|format_quantity(expected.decimals, expected.unit_code) : null,
+                                            testid: 'product-combination-in-draft'
+                                        } only %}
+                                    </span>
+                                {% endif %}
                             </th>
                         </tr>
                         {% for link in combination.links %}
