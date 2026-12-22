@@ -348,6 +348,31 @@ final class ReplenishmentBackOfficeTest extends WebIntegrationTestCase
         }
     }
 
+    public function testTheOrderedAndDraftQuantitiesKeepTheirDecimals(): void
+    {
+        $supplier = $this->supplier('Replenishment decimals');
+        $article = $this->stocked(0.0);
+        $article->setQuantityDecimals(1)->save($this->getPropelConnection());
+        $this->link($supplier, $article);
+        $service = $this->getService(SupplierOrderService::class);
+        $sent = $service->createDraft($supplier->getId());
+        $service->addLine($sent->getId(), $article->getId(), 2.5, 'en_US');
+        $service->markSent($sent->getId(), new \DateTimeImmutable('today'));
+        $draft = $service->createDraft($supplier->getId());
+        $service->addLine($draft->getId(), $article->getId(), 1.5, 'en_US');
+        // The article is now counted by the unit: what was ordered must not be rounded with it.
+        $article->setQuantityDecimals(0)->save($this->getPropelConnection());
+
+        foreach (['en_US' => ['2.5', '1.5 in draft'], 'fr_FR' => ['2,5', '1,5 en brouillon']] as $locale => [$ordered, $badge]) {
+            $crawler = $this->client->request('GET', self::LIST_URL.'?lang='.$locale);
+            $cell = static fn (string $testid): string => trim($crawler->filter(\sprintf('[data-combination="%d"] [data-testid="%s"]', $article->getId(), $testid))->text());
+
+            self::assertSame(200, $this->client->getResponse()->getStatusCode(), $locale);
+            self::assertSame($ordered.' '.$badge, $cell('replenishment-line-expected'), $locale);
+            self::assertSame($badge, $cell('replenishment-line-in-draft'), $locale);
+        }
+    }
+
     /**
      * @param array<string, string> $values
      */

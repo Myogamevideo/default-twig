@@ -136,8 +136,8 @@
                                             </td>
                                             <td class="text-end" dir="ltr" data-testid="replenishment-line-expected">
                                                 {% include '@BackOfficeDefaultTwig/purchasing/_ordered_quantity.html.twig' with {
-                                                    ordered: line.expected|format_quantity(line.decimals, line.unit_code),
-                                                    draft: line.in_draft > 0 ? line.in_draft|format_quantity(line.decimals, line.unit_code) : null,
+                                                    ordered: line.expected|format_exact_quantity(line.decimals, line.unit_code),
+                                                    draft: line.in_draft > 0 ? line.in_draft|format_exact_quantity(line.decimals, line.unit_code) : null,
                                                     testid: 'replenishment-line-in-draft'
                                                 } only %}
                                             </td>

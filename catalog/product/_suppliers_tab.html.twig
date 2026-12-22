@@ -44,8 +44,8 @@
                                     <span class="text-muted fw-normal ms-2">{{ 'Ordered'|trans }}</span>
                                     <div class="fw-normal" data-testid="product-combination-ordered">
                                         {% include '@BackOfficeDefaultTwig/purchasing/_ordered_quantity.html.twig' with {
-                                            ordered: expected.ordered|format_quantity(expected.decimals, expected.unit_code),
-                                            draft: expected.in_draft > 0 ? expected.in_draft|format_quantity(expected.decimals, expected.unit_code) : null,
+                                            ordered: expected.ordered|format_exact_quantity(expected.decimals, expected.unit_code),
+                                            draft: expected.in_draft > 0 ? expected.in_draft|format_exact_quantity(expected.decimals, expected.unit_code) : null,
                                             testid: 'product-combination-in-draft'
                                         } only %}
                                     </div>
