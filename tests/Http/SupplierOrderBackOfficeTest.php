@@ -309,8 +309,10 @@ final class SupplierOrderBackOfficeTest extends WebIntegrationTestCase
         [$sentOnlyArticle, $sentOnlyProduct] = $this->article($supplier, 'ORDERED-B', price: '1');
         $this->sentOrder($supplier, [$sentOnlyArticle], 7.0);
         $sentOnlyTab = $this->client->request('GET', '/admin/products/'.$sentOnlyProduct->getId().'/suppliers');
-        self::assertCount(1, $sentOnlyTab->filter('[data-testid="product-combination-ordered"]'));
-        self::assertSame('7', preg_replace('/\D.*$/s', '', trim($sentOnlyTab->filter('[data-testid="product-combination-ordered"]')->text())));
+        // The fixture product also holds its default combination, which shows its own (empty) block.
+        $sentOnlyBlock = $sentOnlyTab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"] [data-testid="product-combination-ordered"]', $sentOnlyArticle->getId()));
+        self::assertCount(1, $sentOnlyBlock);
+        self::assertSame('7', preg_replace('/\D.*$/s', '', trim($sentOnlyBlock->text())));
         self::assertCount(0, $sentOnlyTab->filter('[data-testid="product-combination-in-draft"]'));
 
         // A product with no order and no draft: no draft badge.
@@ -322,8 +324,8 @@ final class SupplierOrderBackOfficeTest extends WebIntegrationTestCase
         foreach (['en_US' => '4 in draft', 'fr_FR' => '4 en brouillon'] as $locale => $badge) {
             $tab = $this->client->request('GET', $url.'?lang='.$locale);
             self::assertSame(200, $this->client->getResponse()->getStatusCode(), $locale);
-            $ordered = $tab->filter('[data-testid="product-combination-ordered"]');
-            self::assertCount(1, $ordered, $locale.': one block for the one combination');
+            $ordered = $tab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"] [data-testid="product-combination-ordered"]', $article->getId()));
+            self::assertCount(1, $ordered, $locale.': one block for the combination');
             self::assertSame('10', preg_replace('/\D.*$/s', '', trim($ordered->text())), $locale.': ordered without the draft');
             self::assertStringContainsString($badge, $tab->filter('[data-testid="product-combination-in-draft"]')->text(), $locale);
             if ($locale === 'fr_FR') {
