@@ -302,6 +302,27 @@ final class OverstockBackOfficeTest extends WebIntegrationTestCase
         self::assertStringContainsString('4 in draft', $cell->filter('[data-testid="overstock-in-draft"]')->text());
     }
 
+    public function testTheOrderedAndDraftQuantitiesKeepTheirDecimals(): void
+    {
+        $item = $this->selling(400.0, null);
+        $item->setQuantityDecimals(1)->save($this->getPropelConnection());
+        $service = $this->getService(SupplierOrderService::class);
+        $supplier = (new Supplier())->setName('Overstock decimals')->setCurrencyId(Currency::getDefaultCurrency()->getId());
+        $supplier->save($this->getPropelConnection());
+        $sent = $service->createDraft($supplier->getId());
+        $service->addLine($sent->getId(), $item->getId(), 2.5, 'en_US');
+        $service->markSent($sent->getId(), new \DateTimeImmutable('today'));
+        $service->addLine($service->createDraft($supplier->getId())->getId(), $item->getId(), 1.5, 'en_US');
+        $item->setQuantityDecimals(0)->save($this->getPropelConnection());
+        $this->as([AdminResources::PRODUCT => [AccessManager::VIEW]]);
+
+        foreach (['en_US' => '2.5 1.5 in draft', 'fr_FR' => '2,5 1,5 en brouillon'] as $locale => $expected) {
+            $row = $this->rowOf($this->client->request('GET', '/admin/reports/overstock?lang='.$locale), $item);
+
+            self::assertSame($expected, trim($row->filter('[data-testid="overstock-expected"]')->text()), $locale);
+        }
+    }
+
     public function testTheOrderedQuantityAndTheBadgeOfTheScreenAreThoseOfTheExport(): void
     {
         [$mixed] = $this->withOrderAndDraft();

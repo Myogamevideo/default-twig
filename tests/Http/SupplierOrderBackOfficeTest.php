@@ -350,6 +350,23 @@ final class SupplierOrderBackOfficeTest extends WebIntegrationTestCase
         self::assertCount(0, $tab->filter('[data-testid="product-combination-in-draft"]'));
     }
 
+    public function testTheProductSheetKeepsTheDecimalsOfTheOrderedAndDraftQuantities(): void
+    {
+        $supplier = $this->supplier('Decimal sheet');
+        [$article, $product] = $this->article($supplier, 'DECIMAL-A', price: '1');
+        $article->setQuantityDecimals(1)->save($this->getPropelConnection());
+        $this->sentOrder($supplier, [$article], 2.5);
+        $this->draft($supplier, [$article], 1.5);
+        $article->setQuantityDecimals(0)->save($this->getPropelConnection());
+
+        foreach (['en_US' => '2.5 1.5 in draft', 'fr_FR' => '2,5 1,5 en brouillon'] as $locale => $expected) {
+            $tab = $this->client->request('GET', '/admin/products/'.$product->getId().'/suppliers?lang='.$locale);
+            $block = $tab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"] [data-testid="product-combination-ordered"]', $article->getId()));
+
+            self::assertSame($expected, trim($block->text()), $locale);
+        }
+    }
+
     public function testTheBoxAndTheValuePostedToWriteThePurchasePriceNeedTheRightOnPurchasePrices(): void
     {
         $supplier = $this->supplier('Priced');
