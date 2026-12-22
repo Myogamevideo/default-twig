@@ -281,6 +281,27 @@ final class OverstockBackOfficeTest extends WebIntegrationTestCase
         self::assertStringNotContainsString('Ordered', $this->client->request('GET', '/admin/reports/overstock?lang=fr_FR')->filter('thead')->text(), 'no raw English header in French');
     }
 
+    public function testNothingOrderedReadsAsADashAndKeepsTheDraftBadge(): void
+    {
+        [, $plain] = $this->withOrderAndDraft();
+        $drafted = $this->selling(400.0, null);
+        $service = $this->getService(SupplierOrderService::class);
+        $supplier = (new Supplier())->setName('Overstock draft only')->setCurrencyId(Currency::getDefaultCurrency()->getId());
+        $supplier->save($this->getPropelConnection());
+        $service->addLine($service->createDraft($supplier->getId())->getId(), $drafted->getId(), 4.0, 'en_US');
+
+        $this->as([AdminResources::PRODUCT => [AccessManager::VIEW]]);
+        $crawler = $this->client->request('GET', '/admin/reports/overstock');
+
+        $cell = $this->rowOf($crawler, $plain)->filter('[data-testid="overstock-expected"]');
+        self::assertSame('-', trim($cell->text()));
+        self::assertCount(1, $cell->filter('span.text-muted'));
+
+        $cell = $this->rowOf($crawler, $drafted)->filter('[data-testid="overstock-expected"]');
+        self::assertSame('-', trim($cell->filter('span.text-muted')->text()));
+        self::assertStringContainsString('4 in draft', $cell->filter('[data-testid="overstock-in-draft"]')->text());
+    }
+
     public function testTheOrderedQuantityAndTheBadgeOfTheScreenAreThoseOfTheExport(): void
     {
         [$mixed] = $this->withOrderAndDraft();

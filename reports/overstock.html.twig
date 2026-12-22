@@ -140,8 +140,10 @@
                                     </td>
                                     <td class="text-end">{{ row.stock|format_number({max_fraction_digit: 3}) }}</td>
                                     <td class="text-end" data-testid="overstock-expected">
+                                        {# Captured so that the muted dash reaches the shared partial as markup, not as escaped text. #}
+                                        {% set ordered %}{% if row.expected > 0 %}{{ row.expected|format_number({max_fraction_digit: 3}) }}{% else %}<span class="text-muted">-</span>{% endif %}{% endset %}
                                         {% include '@BackOfficeDefaultTwig/purchasing/_ordered_quantity.html.twig' with {
-                                            ordered: row.expected|format_number({max_fraction_digit: 3}),
+                                            ordered: ordered,
                                             draft: row.in_draft > 0 ? row.in_draft|format_number({max_fraction_digit: 3}) : null,
                                             testid: 'overstock-in-draft'
                                         } only %}
