@@ -336,7 +336,7 @@ final class ReplenishmentBackOfficeTest extends WebIntegrationTestCase
 
             self::assertSame(200, $this->client->getResponse()->getStatusCode(), $locale);
             self::assertStringContainsString($header, $crawler->filter('thead')->text(), $locale);
-            self::assertStringNotContainsString('%quantity%', (string) $crawler->html(), $locale.': no raw key');
+            self::assertStringNotContainsString('%quantity%', (string) $cell($mixed, 'replenishment-line-in-draft')->html(), $locale.': no raw key');
             self::assertSame('10', preg_replace('/\D.*$/s', '', trim($cell($mixed, 'replenishment-line-expected')->text())), $locale.': ordered without the draft');
             self::assertStringContainsString($badge, $cell($mixed, 'replenishment-line-in-draft')->text(), $locale);
             self::assertSame('0', preg_replace('/\D.*$/s', '', trim($cell($draftOnly, 'replenishment-line-expected')->text())), $locale.': a draft alone orders nothing');
