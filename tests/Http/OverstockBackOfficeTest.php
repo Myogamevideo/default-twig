@@ -267,7 +267,7 @@ final class OverstockBackOfficeTest extends WebIntegrationTestCase
         [$mixed, $plain] = $this->withOrderAndDraft();
         $this->as([AdminResources::PRODUCT => [AccessManager::VIEW]]);
 
-        foreach (['en_US' => ['Ordered', '4 in draft'], 'fr_FR' => ['Commandé', '4']] as $locale => [$header, $badge]) {
+        foreach (['en_US' => ['Ordered', '4 in draft'], 'fr_FR' => ['Commandé', '4 en brouillon']] as $locale => [$header, $badge]) {
             $crawler = $this->client->request('GET', '/admin/reports/overstock?lang='.$locale);
 
             self::assertSame(200, $this->client->getResponse()->getStatusCode(), $locale);

@@ -319,6 +319,8 @@ final class ReplenishmentBackOfficeTest extends WebIntegrationTestCase
         $mixed = $this->stocked(0.0);
         $draftOnly = $this->stocked(0.0);
         $plain = $this->stocked(0.0);
+        // The 10 sent units must not cover the threshold, or the article leaves the screen.
+        $mixed->setLowStockThreshold(20)->save($this->getPropelConnection());
         foreach ([$mixed, $draftOnly, $plain] as $article) {
             $this->link($supplier, $article);
         }
@@ -330,7 +332,7 @@ final class ReplenishmentBackOfficeTest extends WebIntegrationTestCase
         $service->addLine($draft->getId(), $mixed->getId(), 4.0, 'en_US');
         $service->addLine($draft->getId(), $draftOnly->getId(), 4.0, 'en_US');
 
-        foreach (['en_US' => ['Ordered', '4 in draft'], 'fr_FR' => ['Commandé', '4']] as $locale => [$header, $badge]) {
+        foreach (['en_US' => ['Ordered', '4 in draft'], 'fr_FR' => ['Commandé', '4 en brouillon']] as $locale => [$header, $badge]) {
             $crawler = $this->client->request('GET', self::LIST_URL.'?lang='.$locale);
             $cell = static fn (ProductSaleElements $article, string $testid) => $crawler->filter(\sprintf('[data-combination="%d"] [data-testid="%s"]', $article->getId(), $testid));
 
