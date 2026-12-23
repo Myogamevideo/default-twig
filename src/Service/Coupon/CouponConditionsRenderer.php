@@ -15,11 +15,14 @@ declare(strict_types=1);
 namespace BackOfficeDefaultTwigBundle\Service\Coupon;
 
 use BackOfficeDefaultTwigBundle\Repository\CustomerGroupRepository;
+use BackOfficeDefaultTwigBundle\Service\Coupon\Extension\CouponConditionFragmentInterface;
 use BackOfficeDefaultTwigBundle\Service\Customer\CustomerChoiceProvider;
 use BackOfficeDefaultTwigBundle\Service\I18n\CountryStateProvider;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Thelia\Condition\ConditionFactory;
 use Thelia\Condition\Exception\InvalidConditionOperatorException;
@@ -51,6 +54,21 @@ use Twig\Environment;
  */
 final readonly class CouponConditionsRenderer
 {
+    private const CORE_SERVICE_IDS = [
+        'thelia.condition.cart_contains_categories',
+        'thelia.condition.cart_contains_products',
+        'thelia.condition.for_some_customer_groups',
+        'thelia.condition.for_some_customers',
+        'thelia.condition.match_billing_countries',
+        'thelia.condition.match_delivery_countries',
+        'thelia.condition.match_delivery_modules',
+        'thelia.condition.match_for_everyone',
+        'thelia.condition.match_for_total_amount',
+        'thelia.condition.match_for_x_articles',
+        'thelia.condition.match_for_x_articles_include_quantity',
+        'thelia.condition.start_date',
+    ];
+
     public function __construct(
         private Environment $twig,
         private TranslatorInterface $translator,
@@ -61,6 +79,10 @@ final readonly class CouponConditionsRenderer
         private ConditionFactory $conditionFactory,
         #[Autowire(service: 'service_container')]
         private ContainerInterface $container,
+        private RequestStack $requestStack,
+        /** @var iterable<CouponConditionFragmentInterface> the fragments of the modules, asked for every condition that is not one of the core */
+        #[AutowireIterator('thelia.bo_twig.coupon_condition_fragment')]
+        private iterable $moduleFragments = [],
     ) {
     }
 
@@ -124,6 +146,12 @@ final readonly class CouponConditionsRenderer
         $values = [];
 
         foreach ($request->request->all() as $key => $input) {
+            // A list left without any choice is not sent: the condition would
+            // otherwise reach the factory without that value. Every other field of
+            // a condition fragment posts its value, even empty.
+            if (\is_array($input) && isset($input['operator']) && !isset($input['value'])) {
+                throw new InvalidConditionValueException($serviceId, (string) $key);
+            }
             if (\is_array($input) && isset($input['operator'], $input['value'])) {
                 $operators[$key] = $input['operator'];
                 $values[$key] = $input['value'];
@@ -135,7 +163,8 @@ final readonly class CouponConditionsRenderer
 
     private function renderInputs(ConditionInterface $condition): string
     {
-        $template = $this->resolveTemplate($condition);
+        $moduleFragment = \in_array($condition->getServiceId(), self::CORE_SERVICE_IDS, true) ? null : $this->moduleFragmentFor($condition);
+        $template = $moduleFragment?->template() ?? $this->resolveTemplate($condition);
         if ($template === null) {
             return $this->twig->render('@BackOfficeDefaultTwig/coupon/condition-fragments/_unsupported.html.twig', [
                 'name' => $condition->getName(),
@@ -143,7 +172,23 @@ final readonly class CouponConditionsRenderer
             ]);
         }
 
-        return $this->twig->render($template, $this->buildParams($condition));
+        $params = $this->buildParams($condition);
+        if ($moduleFragment !== null) {
+            $params = array_merge($params, $moduleFragment->parameters($condition));
+        }
+
+        return $this->twig->render($template, $params);
+    }
+
+    private function moduleFragmentFor(ConditionInterface $condition): ?CouponConditionFragmentInterface
+    {
+        foreach ($this->moduleFragments as $fragment) {
+            if ($fragment->supports($condition)) {
+                return $fragment;
+            }
+        }
+
+        return null;
     }
 
     private function resolveTemplate(ConditionInterface $condition): ?string
@@ -167,7 +212,7 @@ final readonly class CouponConditionsRenderer
     private function buildParams(ConditionInterface $condition): array
     {
         $dateFormat = $this->resolveDateFormat();
-        $locale = $this->defaultLocale();
+        $locale = $this->interfaceLocale();
         $validators = $condition->getValidators();
         $setValues = $validators['setValues'] ?? [];
 
@@ -242,10 +287,15 @@ final readonly class CouponConditionsRenderer
     private function productChoices(string $locale): array
     {
         $rows = ProductQuery::create()->orderByPosition()->find();
+        $default = $this->defaultLocale();
         $choices = [];
         foreach ($rows as $product) {
-            $product->setLocale($locale);
-            $choices[] = ['id' => (int) $product->getId(), 'label' => (string) $product->getTitle()];
+            // No title in the language of the interface: the one of the shop, then the reference.
+            $label = trim((string) $product->setLocale($locale)->getTitle());
+            if ($label === '' && $default !== $locale) {
+                $label = trim((string) $product->setLocale($default)->getTitle());
+            }
+            $choices[] = ['id' => (int) $product->getId(), 'label' => $label !== '' ? $label : (string) $product->getRef()];
         }
 
         usort($choices, static fn (array $a, array $b): int => strcasecmp($a['label'], $b['label']));
@@ -272,11 +322,16 @@ final readonly class CouponConditionsRenderer
             ->orderByPosition()
             ->find();
 
+        $default = $this->defaultLocale();
         foreach ($children as $category) {
-            $category->setLocale($locale);
+            // No title in the language of the interface: the one of the shop, then the id.
+            $label = trim((string) $category->setLocale($locale)->getTitle());
+            if ($label === '' && $default !== $locale) {
+                $label = trim((string) $category->setLocale($default)->getTitle());
+            }
             $tree[] = [
                 'id' => (int) $category->getId(),
-                'label' => (string) $category->getTitle(),
+                'label' => $label !== '' ? $label : '#'.$category->getId(),
                 'level' => $level,
                 'indent' => str_repeat('- ', $level),
             ];
@@ -293,9 +348,14 @@ final readonly class CouponConditionsRenderer
             ->filterByType(BaseModule::DELIVERY_MODULE_TYPE)
             ->find();
 
+        $default = $this->defaultLocale();
         foreach ($modules as $module) {
-            $module->setLocale($locale);
-            $choices[] = ['id' => (int) $module->getId(), 'label' => (string) $module->getTitle()];
+            // No title in the language of the interface: the one of the shop, then the code.
+            $label = trim((string) $module->setLocale($locale)->getTitle());
+            if ($label === '' && $default !== $locale) {
+                $label = trim((string) $module->setLocale($default)->getTitle());
+            }
+            $choices[] = ['id' => (int) $module->getId(), 'label' => $label !== '' ? $label : (string) $module->getCode()];
         }
 
         usort($choices, static fn (array $a, array $b): int => strcasecmp($a['label'], $b['label']));
@@ -308,7 +368,7 @@ final readonly class CouponConditionsRenderer
     {
         $choices = array_map(
             static fn (array $country): array => ['id' => $country['id'], 'label' => $country['title']],
-            $this->countryStates->visibleCountries($locale),
+            $this->countryStates->labelledCountries($locale, visibleOnly: true),
         );
 
         usort($choices, static fn (array $a, array $b): int => strcasecmp($a['label'], $b['label']));
@@ -337,6 +397,11 @@ final readonly class CouponConditionsRenderer
         }
 
         return $this->translator->trans('Country is :');
+    }
+
+    private function interfaceLocale(): string
+    {
+        return $this->requestStack->getCurrentRequest()?->getLocale() ?? $this->defaultLocale();
     }
 
     private function defaultLocale(): string

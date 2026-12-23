@@ -17,7 +17,7 @@ namespace BackOfficeDefaultTwigBundle\UiComponents\DataTable;
 final readonly class RowAction
 {
     /**
-     * @param string                          $kind             One of the kinds of cells/actions.html.twig ('edit', 'delete', 'view', 'send', 'activate', 'deactivate', 'custom'…). Drives the Bootstrap-icon glyph + variant; 'activate' and 'deactivate' show the switch in the state the row is in, the action turning it over.
+     * @param string                          $kind             One of the kinds of cells/actions.html.twig ('edit', 'delete', 'view', 'send', 'upload', 'activate', 'deactivate', 'custom'…). Drives the Bootstrap-icon glyph + variant; 'activate' and 'deactivate' show the switch in the state the row is in, the action turning it over.
      * @param ?string                         $href             Destination URL. Mutually exclusive with $modalTarget - if both null, the action becomes a no-op button.
      * @param ?string                         $modalTarget      CSS selector of a Bootstrap modal to open (e.g. '#delete_dialog'). Adds data-bs-toggle/target.
      * @param ?string                         $grantedAttribute Symfony voter attribute (VIEW/UPDATE/DELETE) required to render the action. Null = no permission gate.
@@ -30,6 +30,8 @@ final readonly class RowAction
      * @param ?string                         $inlineFrom       Smallest Bootstrap breakpoint at which this action is shown inline, one of
      *                                                          Column::BREAKPOINT_ORDER excluding 'always'. Null (default) keeps the action inline
      *                                                          at every width. Below its breakpoint, the action moves into the kebab dropdown instead.
+     * @param bool                            $showLabel        if true, the inline button shows its label next to the glyph: for the main action of a row,
+     *                                                          which a glyph alone does not name clearly enough
      *
      * @throws \InvalidArgumentException if $inlineFrom is combined with $inMenu: true, is "always", or is not one of Column::BREAKPOINT_ORDER
      */
@@ -44,6 +46,7 @@ final readonly class RowAction
         public bool $inMenu = false,
         public ?string $disabledReason = null,
         public ?string $inlineFrom = null,
+        public bool $showLabel = false,
     ) {
         if ($this->inlineFrom !== null) {
             if ($this->inMenu) {

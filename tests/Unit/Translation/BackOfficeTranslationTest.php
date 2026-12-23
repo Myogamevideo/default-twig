@@ -50,25 +50,25 @@ final class BackOfficeTranslationTest extends TestCase
 
     /** The texts each catalogue lacks, as measured when it was last changed. */
     private const KNOWN_GAPS = [
-        'ar_SA' => 2981,
-        'cs_CZ' => 2833,
-        'de_DE' => 2709,
-        'el_GR' => 2981,
-        'es_ES' => 2761,
-        'fa_IR' => 2981,
-        'he_IL' => 2981,
-        'hu_HU' => 2981,
-        'id_ID' => 2981,
-        'it_IT' => 2761,
-        'nl_NL' => 2832,
-        'pl_PL' => 2981,
-        'pt_BR' => 2980,
-        'pt_PT' => 2980,
-        'ru_RU' => 2833,
-        'sk_SK' => 2981,
-        'tr_TR' => 2981,
-        'uk_UA' => 2981,
-        'zh_CN' => 2981,
+        'ar_SA' => 3187,
+        'cs_CZ' => 3032,
+        'de_DE' => 2908,
+        'el_GR' => 3187,
+        'es_ES' => 2960,
+        'fa_IR' => 3187,
+        'he_IL' => 3187,
+        'hu_HU' => 3187,
+        'id_ID' => 3187,
+        'it_IT' => 2960,
+        'nl_NL' => 3031,
+        'pl_PL' => 3187,
+        'pt_BR' => 3186,
+        'pt_PT' => 3186,
+        'ru_RU' => 3032,
+        'sk_SK' => 3187,
+        'tr_TR' => 3187,
+        'uk_UA' => 3187,
+        'zh_CN' => 3187,
     ];
 
     #[DataProvider('catalogues')]
@@ -235,6 +235,72 @@ final class BackOfficeTranslationTest extends TestCase
             'Approval request extended.',
             'Approval request closed.',
         ]));
+    }
+
+    /**
+     * The texts that fell back to English because they reach the catalogue by another way than a
+     * literal text: handed to a dialog as a plain string, read from a map, or named by a variable.
+     */
+    public function testTheTextsHandedToDialogsAndMapsAreInFrench(): void
+    {
+        self::assertSame([], self::missingFrom('fr_FR', [
+            'Delete customer tag',
+            'Deleting a tag takes it off every customer carrying it. The customer count of each tag is shown in the list above. This cannot be undone.',
+            'Set as default address',
+            'Set this address as the default address for this customer?',
+            'Delete address',
+            // The access codes of the rights columns of a profile.
+            'VIEW',
+            'CREATE',
+            'UPDATE',
+            'DELETE',
+            // The name of the field in the length message of the customer titles.
+            'short',
+            'long',
+        ]));
+    }
+
+    /**
+     * The French values that read wrong in their screen, and the texts split in two because one
+     * word served two meanings. A value read from the catalogue itself, so that one is not
+     * changed back without a word.
+     */
+    #[DataProvider('reviewedFrenchTexts')]
+    public function testTheReviewedFrenchTextsAreRight(string $text, string $french): void
+    {
+        $catalogue = require self::root().'/translations/backoffice.fr_FR.php';
+
+        self::assertSame($french, $catalogue[$text] ?? null);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function reviewedFrenchTexts(): iterable
+    {
+        yield 'Long form, next to the short form' => ['Long form', 'Forme longue'];
+        yield 'a status is feminine' => ['Refunded status', 'Remboursée'];
+        yield 'an amount is masculine' => ['Refunded', 'Remboursé'];
+        yield 'the end of a delivery slot' => ['To', 'À'];
+        yield 'a sale unit is masculine' => ['inactive sale unit', 'inactif'];
+        yield 'attributes are called variations' => ['Attributes', 'Déclinaisons'];
+        yield 'the source text is English' => ['Add an attribute value', 'Ajouter une valeur de déclinaison'];
+        yield 'an accent' => ['Edit order address', 'Modifier l\'adresse de commande'];
+        yield 'a failed job is a task' => ['Delete this failed job? It can no longer be replayed.', 'Supprimer cette tâche en échec ? Elle ne pourra plus être rejouée.'];
+        yield 'the end of the period of a log filter' => ['Started until', 'Commencé au plus tard le'];
+        yield 'a sale is a promotion' => ['Customer groups this sale is reserved for', 'Groupes de clients auxquels cette promotion est réservée'];
+        yield 'a free cart line' => ['Offered line', 'Offert'];
+        yield 'the kind of relation stays' => ['Offered', 'Proposé'];
+        yield 'an export title' => ['Export: %name%', 'Export : %name%'];
+        yield 'an import title' => ['Import: %name%', 'Import : %name%'];
+        yield 'the verb of a button stays' => ['Export', 'Exporter'];
+        yield 'the name column of the exports' => ['Export name', 'Nom de l\'export'];
+        yield 'the states are regions too' => ['States', 'États/régions'];
+        yield 'a state' => ['This state is online', 'Cet état/région est en ligne'];
+        yield 'the promotion badge reads like the product sheet' => ['Promo', 'En promotion'];
+        yield 'the combinations of a supplier are combinations, as on the product sheet' => ['Supplier combinations', 'Combinaisons'];
+        yield 'combinations on the product sheet' => ['Combinations', 'Combinaisons'];
+        yield 'on promotion on the product sheet' => ['On promotion', 'En promotion'];
     }
 
     /**

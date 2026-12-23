@@ -44,6 +44,7 @@ readonly class AdminAccessChecker
         private TranslatorInterface $translator,
         private RequestStack $requestStack,
         private UrlGeneratorInterface $urls,
+        private ?AccessDeniedResponse $accessDenied = null,
     ) {
     }
 
@@ -76,7 +77,8 @@ readonly class AdminAccessChecker
             ),
         );
 
-        return new Response(
+        // A checker built by hand, without the page of the refusal, keeps the short answer it always gave.
+        return $this->accessDenied?->create() ?? new Response(
             $this->translator->trans("Sorry, you're not allowed to perform this action"),
             Response::HTTP_FORBIDDEN,
         );
@@ -85,10 +87,12 @@ readonly class AdminAccessChecker
     /**
      * Whether the administrator holds the access, for a screen that adapts to it: no
      * audit entry, nobody tried to do anything.
+     *
+     * @param list<string> $modules the codes of the modules the access is needed on too
      */
-    public function can(string $resource, string $access): bool
+    public function can(string $resource, string $access, array $modules = []): bool
     {
-        return $this->securityContext->isGranted([self::ADMIN_ROLE], [$resource], [], [$access]);
+        return $this->securityContext->isGranted([self::ADMIN_ROLE], [$resource], $modules, [$access]);
     }
 
     /**

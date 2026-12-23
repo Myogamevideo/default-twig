@@ -17,6 +17,7 @@ namespace BackOfficeDefaultTwigBundle\Service\Coupon;
 use BackOfficeDefaultTwigBundle\Repository\CouponStackingRepository;
 use BackOfficeDefaultTwigBundle\Service\I18n\CountryStateProvider;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Thelia\Condition\ConditionCollection;
 use Thelia\Condition\Implementation\ConditionInterface;
@@ -42,6 +43,7 @@ final readonly class CouponEditContextBuilder
         private TranslatorInterface $translator,
         private CountryStateProvider $countryStates,
         private CouponStackingRepository $stacking,
+        private RequestStack $requestStack,
     ) {
     }
 
@@ -54,7 +56,7 @@ final readonly class CouponEditContextBuilder
         $context['coupon'] = null;
         $context['coupon_id'] = null;
         $context['data'] = $this->defaultData($locale);
-        $context['exclusion_choices'] = $this->stacking->exclusionChoices(null, [], $locale);
+        $context['exclusion_choices'] = $this->stacking->exclusionChoices(null, [], ...$this->lookupLocales($locale));
         $context['data']['startDate'] = $now->format($context['date_format']);
         $context['data']['expirationDate'] = (clone $now)->modify('+2 months')->format($context['date_format']);
         $context['coupon_inputs_html'] = '';
@@ -77,7 +79,7 @@ final readonly class CouponEditContextBuilder
         $context['coupon'] = $coupon;
         $context['coupon_id'] = (int) $coupon->getId();
         $context['data'] = $this->dataFromModel($coupon, $locale);
-        $context['exclusion_choices'] = $this->stacking->exclusionChoices((int) $coupon->getId(), $context['data']['excludedCouponIds'], $locale);
+        $context['exclusion_choices'] = $this->stacking->exclusionChoices((int) $coupon->getId(), $context['data']['excludedCouponIds'], ...$this->lookupLocales($locale));
         $context['coupon_inputs_html'] = $this->inputsRenderer->renderForServiceId((string) $coupon->getType(), $manager);
         $context['conditions'] = $this->summarizeConditions($conditionCollection);
         $context['no_conditions'] = false;
@@ -156,7 +158,7 @@ final readonly class CouponEditContextBuilder
         $context['exclusion_choices'] = $this->stacking->exclusionChoices(
             $context['coupon_id'] ?? null,
             $data['excludedCouponIds'],
-            (string) $data['locale'],
+            ...$this->lookupLocales((string) $data['locale']),
         );
 
         /** @var array<string, mixed> $postedEffects */
@@ -219,7 +221,7 @@ final readonly class CouponEditContextBuilder
             'date_format' => $dateFormat,
             'available_coupons' => $this->availableCoupons(),
             'available_conditions' => $this->availableConditions(),
-            'countries' => $this->countryChoices(),
+            'countries' => $this->countryChoices($locale),
             'shipping_modules' => $this->shippingModuleChoices(),
             'per_customer_choices' => [
                 ['value' => 1, 'label' => $this->translator->trans('Per customer')],
@@ -349,12 +351,28 @@ final readonly class CouponEditContextBuilder
     }
 
     /**
+     * The languages a lookup list reads in: the one of the interface (the edit language only where the
+     * page has no request), then the default one of the shop.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function lookupLocales(string $editLocale): array
+    {
+        return [
+            $this->requestStack->getCurrentRequest()?->getLocale() ?? $editLocale,
+            LangQuery::create()->findOneByByDefault(1)?->getLocale() ?? 'en_US',
+        ];
+    }
+
+    /**
      * @return list<array{value: int, label: string}>
      */
-    private function countryChoices(): array
+    private function countryChoices(string $editLocale): array
     {
+        // A lookup list: the language of the interface (the edit language only where the page has no request), a country with no title there shows its default title, then its code.
+        $interfaceLocale = $this->requestStack->getCurrentRequest()?->getLocale() ?? $editLocale;
         $items = [['value' => 0, 'label' => $this->translator->trans('All countries')]];
-        foreach ($this->countryStates->countries() as $country) {
+        foreach ($this->countryStates->labelledCountries($interfaceLocale) as $country) {
             $items[] = ['value' => $country['id'], 'label' => $country['title']];
         }
 

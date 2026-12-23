@@ -17,6 +17,7 @@ namespace BackOfficeDefaultTwigBundle\Controller\Configuration;
 use BackOfficeDefaultTwigBundle\Form\Configuration\StateType;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFormAction;
+use BackOfficeDefaultTwigBundle\Service\I18n\CountryStateProvider;
 use BackOfficeDefaultTwigBundle\Service\I18n\EditLocaleResolver;
 use BackOfficeDefaultTwigBundle\UiComponents\DataTable\ListSort;
 use BackOfficeDefaultTwigBundle\UiComponents\DataTable\RowAction;
@@ -36,9 +37,7 @@ use Thelia\Core\Event\State\StateUpdateEvent;
 use Thelia\Core\Event\TheliaEvents;
 use Thelia\Core\Security\AccessManager;
 use Thelia\Core\Security\Resource\AdminResources;
-use Thelia\Model\CountryQuery;
 use Thelia\Model\LangQuery;
-use Thelia\Model\Map\CountryI18nTableMap;
 use Thelia\Model\Map\StateI18nTableMap;
 use Thelia\Model\State;
 use Thelia\Model\StateQuery;
@@ -62,6 +61,7 @@ final class StateController
         private readonly UrlGeneratorInterface $urls,
         private readonly TranslatorInterface $translator,
         private readonly EditLocaleResolver $editLocale,
+        private readonly CountryStateProvider $countryStates,
     ) {
     }
 
@@ -92,10 +92,11 @@ final class StateController
         $query->offset(($page - 1) * self::PAGE_SIZE)->limit(self::PAGE_SIZE);
 
         $rows = [];
+        $countries = $this->countryChoices($locale);
+        $countryTitles = array_column($countries, 'title', 'id');
         foreach ($query->find() as $state) {
             \assert($state instanceof State);
-            $state->setLocale($locale);
-            $rows[] = $this->stateToRow($state);
+            $rows[] = $this->stateToRow($state, $locale, $countryTitles);
         }
 
         $createForm = $this->formFactory->createNamed('thelia_state_create', StateType::class, [
@@ -107,7 +108,7 @@ final class StateController
 
         return new Response($this->twig->render(self::LIST_TEMPLATE, [
             'rows' => $rows,
-            'countries' => $this->countryChoices($locale),
+            'countries' => $countries,
             'current_country' => $countryFilter,
             'create_form' => $createForm->createView(),
             'sort_field' => $sort->field,
@@ -157,8 +158,8 @@ final class StateController
 
         return new Response($this->twig->render(self::EDIT_TEMPLATE, [
             'state' => $state,
-            'form' => $this->buildUpdateForm($state, $locale)->createView(),
-            'countries' => $this->countryChoices($locale),
+            'form' => $this->buildUpdateForm($state, $locale, $request->getLocale())->createView(),
+            'countries' => $this->countryChoices($request->getLocale()),
             'edit_language_id' => (int) $editLang->getId(),
         ]));
     }
@@ -245,7 +246,7 @@ final class StateController
         return $event;
     }
 
-    private function buildUpdateForm(State $state, string $locale): FormInterface
+    private function buildUpdateForm(State $state, string $locale, string $interfaceLocale): FormInterface
     {
         return $this->formFactory->createNamed('thelia_state_update', StateType::class, [
             'id' => $state->getId(),
@@ -256,24 +257,36 @@ final class StateController
             'visible' => (bool) $state->getVisible(),
         ], [
             'include_id' => true,
-            'country_choices' => $this->countryChoiceMap($locale),
+            'country_choices' => $this->countryChoiceMap($interfaceLocale),
         ]);
     }
 
-    /** @return array<string, mixed> */
-    private function stateToRow(State $state): array
+    /**
+     * @param array<int, string> $countryTitles
+     *
+     * @return array<string, mixed>
+     */
+    private function stateToRow(State $state, string $locale, array $countryTitles): array
     {
         $id = (int) $state->getId();
+        $title = trim((string) $state->setLocale($locale)->getTitle());
+        $default = $this->defaultLocale();
+        if ($title === '' && $default !== $locale) {
+            // No title in the language of the interface: the one of the shop, then the code.
+            $title = trim((string) $state->setLocale($default)->getTitle());
+            $state->setLocale($locale);
+        }
+        $title = $title !== '' ? $title : (string) $state->getIsocode();
         $actions = [
             new RowAction(kind: 'edit', label: $this->translator->trans('Edit'), href: $this->urls->generate(self::EDIT_ROUTE, ['state_id' => $id]), grantedAttribute: AccessManager::UPDATE, grantedSubject: self::RESOURCE),
-            new RowAction(kind: 'delete', label: $this->translator->trans('Delete'), modalTarget: '#state-delete-modal', grantedAttribute: AccessManager::DELETE, grantedSubject: self::RESOURCE, dataAttributes: ['state-id' => $id, 'state-label' => (string) $state->getTitle()]),
+            new RowAction(kind: 'delete', label: $this->translator->trans('Delete'), modalTarget: '#state-delete-modal', grantedAttribute: AccessManager::DELETE, grantedSubject: self::RESOURCE, dataAttributes: ['state-id' => $id, 'state-label' => $title]),
         ];
 
         return [
             'id' => $id,
-            'title' => (string) $state->getTitle(),
+            'title' => $title,
             'isocode' => (string) $state->getIsocode(),
-            'country' => (string) $state->getCountry()->getTitle(),
+            'country' => $countryTitles[(int) $state->getCountryId()] ?? '',
             'visible' => (bool) $state->getVisible(),
             'toggle_visible_url' => $this->urls->generate('admin.configuration.states.toggle-visibility', ['state_id' => $id]),
             '_actions' => $actions,
@@ -283,19 +296,11 @@ final class StateController
     /** @return list<array{id: int, title: string}> */
     private function countryChoices(string $locale): array
     {
-        $countries = CountryQuery::create()
-            ->joinWithI18n($locale)
-            ->orderBy(CountryI18nTableMap::COL_TITLE)
-            ->find();
-        $rows = [];
-        foreach ($countries as $country) {
-            $country->setLocale($locale);
-            $title = (string) $country->getTitle();
-            if ($title === '') {
-                continue;
-            }
-            $rows[] = ['id' => (int) $country->getId(), 'title' => $title];
-        }
+        $rows = array_map(
+            static fn (array $country): array => ['id' => $country['id'], 'title' => $country['title']],
+            $this->countryStates->labelledCountries($locale),
+        );
+        usort($rows, static fn (array $a, array $b): int => strcoll($a['title'], $b['title']));
 
         return $rows;
     }

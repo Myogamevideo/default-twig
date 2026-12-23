@@ -28,6 +28,7 @@ export default class extends Controller {
         'conditionTooltip',
         'conditionInputs',
         'conditionSaveBtn',
+        'conditionAlert',
     ];
 
     static values = {
@@ -40,6 +41,7 @@ export default class extends Controller {
         deleteConditionUrl: String,
         deleteConfirm: String,
         everyoneConfirm: String,
+        failureMessage: String,
         // Thelia\Model\Coupon::TRIGGER_MODE_AUTOMATIC, handed over by the
         // template: the value lives in PHP and is not spelled out twice.
         automaticMode: String,
@@ -114,7 +116,11 @@ export default class extends Controller {
             })
             .catch(() => {
                 if (this.hasInputsContainerTarget) {
-                    this.inputsContainerTarget.innerHTML = '';
+                    const alert = document.createElement('div');
+                    alert.className = 'alert alert-danger';
+                    alert.setAttribute('role', 'alert');
+                    alert.textContent = this.failureMessageValue;
+                    this.inputsContainerTarget.replaceChildren(alert);
                 }
             });
     }
@@ -154,11 +160,12 @@ export default class extends Controller {
         fetch(url, { credentials: 'same-origin' })
             .then((response) => (response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`))))
             .then((html) => this.renderConditionInputs(html))
-            .catch(() => this.clearConditionInputs());
+            .catch(() => this.showConditionLoadFailure());
     }
 
     saveCondition() {
-        if (!this.hasSaveConditionUrlValue) {
+        // A second click while the first request runs would add the condition twice.
+        if (!this.hasSaveConditionUrlValue || this.conditionChangePending) {
             return;
         }
 
@@ -180,26 +187,89 @@ export default class extends Controller {
 
         const inputs = this.conditionInputsTarget.querySelectorAll('input, select, textarea');
         inputs.forEach((input) => {
-            if (input.type === 'checkbox' && !input.checked) {
+            // A checkbox or a radio button speaks only when ticked: the other buttons of a radio
+            // group would overwrite the ticked one with their own value.
+            if ((input.type === 'checkbox' || input.type === 'radio') && !input.checked) {
                 return;
             }
-            if (input.name) {
-                formData.append(input.name, input.value);
+            if (!input.name) {
+                return;
             }
+            if (input.tagName === 'SELECT' && input.multiple) {
+                // `.value` of a multiple select is its first selected option only.
+                Array.from(input.selectedOptions).forEach((option) => formData.append(input.name, option.value));
+                return;
+            }
+            formData.append(input.name, input.value);
         });
 
+        this.lockConditionChanges(true);
         fetch(this.saveConditionUrlValue, {
             method: 'POST',
             credentials: 'same-origin',
             body: formData,
         })
-            .then((response) => (response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`))))
-            .then(() => this.refreshSummaries())
-            .catch(() => {});
+            .then((response) => (response.ok ? response.text() : this.refuse(response)))
+            .then(() => {
+                this.hideConditionAlert();
+                return this.refreshSummaries();
+            })
+            .catch((error) => this.showConditionAlert(this.sentenceOf(error)))
+            .finally(() => this.lockConditionChanges(false));
+    }
+
+    lockConditionChanges(locked) {
+        this.conditionChangePending = locked;
+        if (this.hasConditionSaveBtnTarget) {
+            this.conditionSaveBtnTarget.disabled = locked;
+        }
+    }
+
+    /**
+     * A refused request rejects with the sentence the server wrote for the administrator
+     * (a 400 carries it as plain text), or with the generic message when there is none.
+     */
+    refuse(response) {
+        return response.text().then((text) => {
+            const sentence = text.trim();
+            const readable = response.status === 400 && sentence !== '' && !sentence.startsWith('<');
+
+            return Promise.reject(new Error(readable ? sentence : this.failureMessageValue));
+        });
+    }
+
+    /**
+     * The sentence of a refusal; a request that never reached the server (a TypeError of fetch)
+     * has none, and gets the generic message.
+     */
+    sentenceOf(error) {
+        return error instanceof TypeError ? '' : error.message;
+    }
+
+    showConditionAlert(message) {
+        if (!this.hasConditionAlertTarget) {
+            return;
+        }
+        this.conditionAlertTarget.textContent = message || this.failureMessageValue;
+        this.conditionAlertTarget.classList.remove('d-none');
+    }
+
+    /** Emptied, so that the fields of another condition are not taken for those that did not come. */
+    showConditionLoadFailure() {
+        this.clearConditionInputs();
+        this.showConditionAlert(this.failureMessageValue);
+    }
+
+    hideConditionAlert() {
+        if (this.hasConditionAlertTarget) {
+            this.conditionAlertTarget.classList.add('d-none');
+        }
     }
 
     deleteCondition(conditionIndex) {
-        if (!this.hasDeleteConditionUrlValue) {
+        // Conditions are deleted by position: a second request sent before the list is
+        // redrawn would delete the condition that moved into that position.
+        if (!this.hasDeleteConditionUrlValue || this.conditionChangePending) {
             return;
         }
 
@@ -208,15 +278,17 @@ export default class extends Controller {
         }
 
         const url = this.deleteConditionUrlValue.replace('888888', String(conditionIndex));
+        this.lockConditionChanges(true);
         fetch(url, {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: tokenBody().toString(),
         })
-            .then((response) => (response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`))))
+            .then((response) => (response.ok ? response.text() : this.refuse(response)))
             .then(() => this.refreshSummaries())
-            .catch(() => {});
+            .catch((error) => this.showConditionAlert(this.sentenceOf(error)))
+            .finally(() => this.lockConditionChanges(false));
     }
 
     editCondition(serviceId, index) {
@@ -232,7 +304,7 @@ export default class extends Controller {
                 this.conditionTooltipTarget.textContent = this.conditionTypeSelectTarget.selectedOptions[0]?.dataset?.tooltip ?? '';
                 this.renderConditionInputs(html);
             })
-            .catch(() => this.clearConditionInputs());
+            .catch(() => this.showConditionLoadFailure());
     }
 
     refreshSummaries() {
@@ -240,23 +312,35 @@ export default class extends Controller {
             return;
         }
 
-        fetch(this.summariesUrlValue, { credentials: 'same-origin' })
-            .then((response) => (response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`))))
+        // Returned so that a save or a deletion stays locked until the list is redrawn.
+        return fetch(this.summariesUrlValue, { credentials: 'same-origin' })
+            .then((response) => (response.ok ? response.text() : this.refuse(response)))
             .then((html) => {
                 if (this.hasConditionsListTarget) {
                     this.conditionsListTarget.innerHTML = html;
                     this.attachConditionListeners();
                 }
+                this.hideConditionAlert();
                 this.clearConditionInputs();
                 this.conditionTypeSelectTarget.value = '';
                 if (this.hasConditionTooltipTarget) {
                     this.conditionTooltipTarget.textContent = '';
                 }
             })
-            .catch(() => {});
+            .catch((error) => {
+                // The change is saved and only its display failed. The fields would add it a second time, and the
+                // buttons of the old list name positions that may have moved: neither is left to click.
+                this.clearConditionInputs();
+                this.conditionTypeSelectTarget.value = '';
+                if (this.hasConditionsListTarget) {
+                    this.conditionsListTarget.innerHTML = '';
+                }
+                this.showConditionAlert(this.sentenceOf(error));
+            });
     }
 
     renderConditionInputs(html) {
+        this.hideConditionAlert();
         if (this.hasConditionInputsTarget) {
             this.conditionInputsTarget.innerHTML = html;
         }

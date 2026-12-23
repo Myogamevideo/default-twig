@@ -16,6 +16,7 @@ namespace BackOfficeDefaultTwigBundle\Repository;
 
 use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\Collection\ObjectCollection;
+use Thelia\Model\Map\SaleCustomerGroupTableMap;
 use Thelia\Model\Map\SaleCustomerTableMap;
 use Thelia\Model\Map\SaleTableMap;
 use Thelia\Model\Product;
@@ -30,6 +31,9 @@ final readonly class SaleRepository
      * Read it off a row with {@see Sale::getVirtualColumn()}.
      */
     public const TARGETED_CUSTOMERS_COUNT = 'targeted_customers_count';
+
+    /** Same as {@see self::TARGETED_CUSTOMERS_COUNT}, for the customer groups a sale is open to. */
+    public const TARGETED_GROUPS_COUNT = 'targeted_groups_count';
 
     public function findById(int $saleId): ?Sale
     {
@@ -70,6 +74,15 @@ final readonly class SaleRepository
                     SaleTableMap::COL_ID,
                 ),
                 self::TARGETED_CUSTOMERS_COUNT,
+            )
+            ->withColumn(
+                \sprintf(
+                    '(SELECT COUNT(*) FROM %s WHERE %s = %s)',
+                    SaleCustomerGroupTableMap::TABLE_NAME,
+                    SaleCustomerGroupTableMap::COL_SALE_ID,
+                    SaleTableMap::COL_ID,
+                ),
+                self::TARGETED_GROUPS_COUNT,
             );
 
         match ($field) {
@@ -77,16 +90,18 @@ final readonly class SaleRepository
             'start_date' => $query->orderByStartDate($criteria),
             'end_date' => $query->orderByEndDate($criteria),
             'active' => $query->orderByActive($criteria),
+            // The locale goes in the join, not in the WHERE clause: a row with no title
+            // in that locale stays in the list, sorted with the untitled ones.
             'title' => $query
-                ->useSaleI18nQuery(null, Criteria::LEFT_JOIN)
-                    ->filterByLocale($locale)
-                    ->orderByTitle($criteria)
-                ->endUse(),
+                ->leftJoinSaleI18n('SortI18n')
+                ->addJoinCondition('SortI18n', 'SortI18n.Locale = ?', $locale)
+                ->orderBy('SortI18n.Title', $criteria)
+                ->orderById(Criteria::ASC),
             'label' => $query
-                ->useSaleI18nQuery(null, Criteria::LEFT_JOIN)
-                    ->filterByLocale($locale)
-                    ->orderBySaleLabel($criteria)
-                ->endUse(),
+                ->leftJoinSaleI18n('SortI18n')
+                ->addJoinCondition('SortI18n', 'SortI18n.Locale = ?', $locale)
+                ->orderBy('SortI18n.SaleLabel', $criteria)
+                ->orderById(Criteria::ASC),
             default => $query->orderByStartDate($criteria),
         };
 
@@ -101,7 +116,7 @@ final readonly class SaleRepository
      *
      * @return list<array{id: int, ref: string, title: string}>
      */
-    public function findProductsInCategories(array $categoryIds, string $locale): array
+    public function findProductsInCategories(array $categoryIds, string $locale, ?string $fallbackLocale = null): array
     {
         if ($categoryIds === []) {
             return [];
@@ -118,11 +133,15 @@ final readonly class SaleRepository
 
         $items = [];
         foreach ($products as $product) {
-            $product->setLocale($locale);
+            // No title in the language asked for: the fallback language, then the reference.
+            $title = trim((string) $product->setLocale($locale)->getTitle());
+            if ($title === '' && null !== $fallbackLocale && $fallbackLocale !== $locale) {
+                $title = trim((string) $product->setLocale($fallbackLocale)->getTitle());
+            }
             $items[] = [
                 'id' => (int) $product->getId(),
                 'ref' => (string) $product->getRef(),
-                'title' => (string) $product->getTitle(),
+                'title' => $title !== '' ? $title : (string) $product->getRef(),
             ];
         }
 

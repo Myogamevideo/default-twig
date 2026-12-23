@@ -33,6 +33,7 @@
          data-controller="bo-coupon-form"
          data-bo-coupon-form-draw-inputs-url-value="{{ path('admin.coupon.draw.inputs.ajax', { couponServiceId: '__SERVICE__' }) }}"
          data-bo-coupon-form-automatic-mode-value="{{ trigger_mode_automatic }}"
+         data-bo-coupon-form-failure-message-value="{{ 'The request failed. Reload the page and try again.'|trans }}"
          {% if is_update %}
          data-bo-coupon-form-coupon-id-value="{{ coupon_id }}"
          data-bo-coupon-form-save-condition-url-value="{{ path('admin.coupon.condition.save', { couponId: coupon_id }) }}"
@@ -245,6 +246,7 @@
                                 </select>
                                 <small class="form-text text-muted" data-bo-coupon-form-target="conditionTooltip"></small>
                             </div>
+                            <div class="alert alert-danger d-none" role="alert" data-bo-coupon-form-target="conditionAlert" data-testid="coupon-condition-error"></div>
                             <div data-bo-coupon-form-target="conditionInputs"></div>
                             <button type="button" class="btn btn-primary mt-2 d-none" data-bo-coupon-form-target="conditionSaveBtn" data-action="bo-coupon-form#saveCondition">
                                 <i class="bi bi-plus-circle"></i> {{ 'Save this condition'|trans }}

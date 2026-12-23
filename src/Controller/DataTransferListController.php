@@ -17,6 +17,7 @@ namespace BackOfficeDefaultTwigBundle\Controller;
 use BackOfficeDefaultTwigBundle\Repository\DataTransferRepository;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFormAction;
+use BackOfficeDefaultTwigBundle\Service\Admin\DataTransferPairs;
 use BackOfficeDefaultTwigBundle\Service\Admin\ExportAccess;
 use BackOfficeDefaultTwigBundle\Service\Admin\ImportAccess;
 use BackOfficeDefaultTwigBundle\Service\Admin\UpdatePositionEventFactory;
@@ -43,31 +44,38 @@ final readonly class DataTransferListController
         private UpdatePositionEventFactory $positions,
         private ExportAccess $exportAccess,
         private ImportAccess $importAccess,
+        private DataTransferPairs $pairs,
     ) {
     }
 
     #[Route('/admin/export', name: 'export.list', methods: ['GET'])]
-    public function exports(): Response
+    public function exports(Request $request): Response
     {
         if ($denied = $this->access->check(AdminResources::EXPORT, [], AccessManager::VIEW)) {
             return $denied;
         }
 
+        $locale = $this->repository->displayLocale($request);
+
         return new Response($this->twig->render('@BackOfficeDefaultTwig/export/list.html.twig', [
-            'categories' => $this->repository->findExportCatalogue($this->repository->defaultLocale(), $this->exportAccess->mayRun(...)),
+            'categories' => $this->repository->findExportCatalogue($locale, $this->exportAccess->mayRun(...)),
+            'import_links' => $this->pairs->importsByExport($locale),
             'position_url' => $this->urls->generate('export.position'),
         ]));
     }
 
     #[Route('/admin/import', name: 'import.list', methods: ['GET'])]
-    public function imports(): Response
+    public function imports(Request $request): Response
     {
         if ($denied = $this->access->check(AdminResources::IMPORT, [], AccessManager::VIEW)) {
             return $denied;
         }
 
+        $locale = $this->repository->displayLocale($request);
+
         return new Response($this->twig->render('@BackOfficeDefaultTwig/import/list.html.twig', [
-            'categories' => $this->repository->findImportCatalogue($this->repository->defaultLocale(), $this->importAccess->mayView(...)),
+            'categories' => $this->repository->findImportCatalogue($locale, $this->importAccess->mayView(...)),
+            'export_links' => $this->pairs->exportsByImport($locale),
             'position_url' => $this->urls->generate('import.position'),
         ]));
     }

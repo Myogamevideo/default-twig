@@ -38,6 +38,12 @@ final class BackOfficeDefaultTwigBundle extends AbstractBundle
             PassConfig::TYPE_BEFORE_OPTIMIZATION,
         );
 
+        // The modules that bring a coupon type or a coupon condition draw its fields by a service of their own.
+        $container->registerForAutoconfiguration(Service\Coupon\Extension\CouponTypeFragmentInterface::class)
+            ->addTag('thelia.bo_twig.coupon_type_fragment');
+        $container->registerForAutoconfiguration(Service\Coupon\Extension\CouponConditionFragmentInterface::class)
+            ->addTag('thelia.bo_twig.coupon_condition_fragment');
+
         $container->registerAttributeForAutoconfiguration(
             AsHook::class,
             static function (ChildDefinition $definition, AsHook $attribute, \Reflector $reflector): void {
@@ -79,6 +85,8 @@ final class BackOfficeDefaultTwigBundle extends AbstractBundle
                 ...(class_exists(\Thelia\Domain\Purchasing\Replenishment\ReplenishmentCalculator::class) ? [] : [$resourcePath.'/Controller/Purchasing/ReplenishmentController.php', $resourcePath.'/Service/Purchasing/ReplenishmentScreen.php']),
                 // The overstock report needs the calculator of the core, which may come later than the suppliers.
                 ...(class_exists(\Thelia\Domain\Purchasing\Replenishment\OverstockCalculator::class) ? [] : [$resourcePath.'/Controller/Reporting/OverstockReportController.php', $resourcePath.'/Service/Purchasing/OverstockScreens.php']),
+                // The one-stop shop screen needs the VAT regime of the core.
+                ...(Service\Configuration\OneStopShopContext::coreHasOneStopShop() ? [] : [$resourcePath.'/Controller/Configuration/OneStopShopController.php', $resourcePath.'/Service/Taxation/', $resourcePath.'/EventListener/OneStopShopThresholdCacheListener.php', $resourcePath.'/Repository/TaxRuleCoverageRepository.php']),
             ])
             ->autowire()
             ->autoconfigure();

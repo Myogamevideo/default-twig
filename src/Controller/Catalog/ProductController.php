@@ -46,10 +46,12 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Thelia\Core\Event\Product\ProductCloneEvent;
 use Thelia\Core\Event\Product\ProductCreateEvent;
 use Thelia\Core\Event\Product\ProductDeleteEvent;
+use Thelia\Core\Event\Product\ProductSetTemplateEvent;
 use Thelia\Core\Event\Product\ProductToggleVisibilityEvent;
 use Thelia\Core\Event\Product\ProductUpdateEvent;
 use Thelia\Core\Event\TheliaEvents;
@@ -113,6 +115,7 @@ final class ProductController
         private readonly ProductPricingPresenter $pricingPresenter,
         private readonly ProductBundleContext $bundle,
         private readonly MarginScreens $margins,
+        private readonly EventDispatcherInterface $events,
     ) {
     }
 
@@ -127,7 +130,7 @@ final class ProductController
         $filters = ProductFilters::fromRequest($request);
         $locale = $request->getLocale();
         $editLocale = $this->editLocaleOf($request);
-        $categories = $this->categoryChoices($editLocale);
+        $categories = $this->categoryChoices($locale);
 
         return new Response($this->twig->render(self::LIST_TEMPLATE, array_merge(
             $this->paginatedRows($filters, $page, $request->getLocale()),
@@ -184,11 +187,9 @@ final class ProductController
             return new Response('');
         }
 
-        $editLocale = $this->editLocaleOf($request);
-
         return new Response($this->twig->render('@BackOfficeDefaultTwig/catalog/product/_create_modal.html.twig', [
-            'create_form' => $this->buildCreateForm($editLocale)->createView(),
-            'available_categories' => $this->categoryChoices($editLocale),
+            'create_form' => $this->buildCreateForm($this->editLocaleOf($request))->createView(),
+            'available_categories' => $this->categoryChoices($request->getLocale()),
             'available_currencies' => $this->currencyChoices(),
             'available_tax_rules' => $this->taxRuleChoices($request->getLocale()),
             'default_category_id' => $default_category,
@@ -312,6 +313,10 @@ final class ProductController
             return $denied;
         }
 
+        // The update leaves the template alone. A request without the field asks nothing of it,
+        // where an empty value is "No template".
+        $templateSubmitted = \array_key_exists('template_id', $request->request->all($form->getName()));
+
         return $this->action->submit(
             resource: self::RESOURCE,
             access: AccessManager::UPDATE,
@@ -323,6 +328,7 @@ final class ProductController
             successParameters: $closeAfterSave ? [] : ['product_id' => $productId],
             renderError: fn (): RedirectResponse => new RedirectResponse($this->urls->generate(self::EDIT_ROUTE, ['product_id' => $productId])),
             describeForLog: $this->describeUpdated(...),
+            afterDispatch: $templateSubmitted ? $this->applyTemplate(...) : null,
         );
     }
 
@@ -525,6 +531,25 @@ final class ProductController
             ->setBaseQuantity((int) ($data['quantity'] ?? 0));
 
         return $event;
+    }
+
+    /**
+     * Same event as the "Apply" button of the attributes tab: it also drops the combinations
+     * and feature values the new template has no room for.
+     */
+    private function applyTemplate(ProductUpdateEvent $event): void
+    {
+        $product = $event->getProduct();
+        $templateId = (int) $event->getTemplateId();
+
+        if (null === $product || $templateId === (int) $product->getTemplateId()) {
+            return;
+        }
+
+        $this->events->dispatch(
+            new ProductSetTemplateEvent($product, $templateId, (int) Currency::getDefaultCurrency()->getId()),
+            TheliaEvents::PRODUCT_SET_TEMPLATE,
+        );
     }
 
     private function updateEvent(FormInterface $validated): ProductUpdateEvent
@@ -796,10 +821,13 @@ final class ProductController
         match ($filters->sort) {
             'id' => $query->orderById($direction),
             'ref' => $query->orderByRef($direction),
-            'title' => $query->useProductI18nQuery('order_i18n')
-                ->filterByLocale($locale)
-                ->orderByTitle($direction)
-                ->endUse(),
+            // The locale goes in the join, not in the WHERE clause: a row with no title
+            // in that locale stays in the list, sorted with the untitled ones.
+            'title' => $query
+                ->leftJoinProductI18n('SortI18n')
+                ->addJoinCondition('SortI18n', 'SortI18n.Locale = ?', $locale)
+                ->orderBy('SortI18n.Title', $direction)
+                ->orderById(Criteria::ASC),
             'price' => $query->addAsColumn(
                 'sort_price',
                 '(SELECT pp.price FROM product_price pp
@@ -821,9 +849,14 @@ final class ProductController
     private function categoryChoices(string $locale): array
     {
         $items = [['id' => 0, 'title' => $this->translator->trans('- All categories -')]];
+        $default = $this->defaultLocale();
         foreach (CategoryQuery::create()->joinWithI18n($locale)->orderById()->find() as $category) {
-            $category->setLocale($locale);
-            $items[] = ['id' => (int) $category->getId(), 'title' => (string) $category->getTitle()];
+            $title = trim((string) $category->setLocale($locale)->getTitle());
+            if ($title === '' && $default !== $locale) {
+                // No title in the language of the interface: the one of the shop, then the id.
+                $title = trim((string) $category->setLocale($default)->getTitle());
+            }
+            $items[] = ['id' => (int) $category->getId(), 'title' => $title !== '' ? $title : '#'.$category->getId()];
         }
 
         return $items;

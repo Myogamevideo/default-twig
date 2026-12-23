@@ -28,7 +28,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Thelia\Core\Event\Profile\ProfileEvent;
 use Thelia\Core\Event\TheliaEvents;
@@ -39,7 +38,6 @@ use Thelia\Model\ModuleQuery;
 use Thelia\Model\Profile;
 use Thelia\Model\ProfileQuery;
 use Thelia\Model\ResourceQuery;
-use Thelia\Tools\TokenProvider;
 use Twig\Environment;
 
 #[Route('/admin/configuration/profiles', name: 'admin.configuration.profiles.')]
@@ -57,9 +55,7 @@ final class ProfileController
         private readonly FormFactoryInterface $formFactory,
         private readonly UrlGeneratorInterface $urls,
         private readonly TranslatorInterface $translator,
-        private readonly EventDispatcherInterface $events,
         private readonly EditLocaleResolver $editLocale,
-        private readonly TokenProvider $tokens,
     ) {
     }
 
@@ -89,7 +85,7 @@ final class ProfileController
     }
 
     #[Route('/add', name: 'add', methods: ['POST'])]
-    public function add(): Response
+    public function add(Request $request): Response
     {
         $form = $this->formFactory->createNamed('thelia_profile_create', ProfileType::class, null, [
         ]);
@@ -113,7 +109,7 @@ final class ProfileController
             },
             actionLabel: 'Profile creation',
             successRoute: self::LIST_ROUTE,
-            renderError: fn (): Response => $this->renderListWithError(),
+            renderError: fn (): Response => $this->renderListWithError($request),
             describeForLog: fn (ProfileEvent $event): array => $this->describeProfile($event, 'created', $this->translator->trans('No profile was created.')),
         );
     }
@@ -157,43 +153,43 @@ final class ProfileController
     #[Route('/saveResourceAccess', name: 'saveResourceAccess', methods: ['POST'])]
     public function saveResourceAccess(Request $request): Response
     {
-        if ($denied = $this->access->check(self::RESOURCE, [], AccessManager::UPDATE)) {
-            return $denied;
-        }
-
-        $this->tokens->checkToken((string) $request->request->get('_token', ''));
-
-        $profileId = (int) $request->request->get('profile_id', 0);
-        $resources = (array) $request->request->all('resource');
-
         $event = new ProfileEvent();
-        $event->setId($profileId);
-        $event->setResourceAccess($this->flattenAccessKeys($resources));
+        $event->setId((int) $request->request->get('profile_id', 0));
+        $event->setResourceAccess($this->flattenAccessKeys((array) $request->request->all('resource')));
 
-        $this->events->dispatch($event, TheliaEvents::PROFILE_RESOURCE_ACCESS_UPDATE);
-
-        return new RedirectResponse($this->urls->generate('admin.configuration.profiles.update', ['profile_id' => $profileId]));
+        return $this->saveAccess($request, $event, TheliaEvents::PROFILE_RESOURCE_ACCESS_UPDATE, 'Profile resource rights update', 'resource rights modified');
     }
 
     #[Route('/saveModuleAccess', name: 'saveModuleAccess', methods: ['POST'])]
     public function saveModuleAccess(Request $request): Response
     {
-        if ($denied = $this->access->check(self::RESOURCE, [], AccessManager::UPDATE)) {
-            return $denied;
-        }
-
-        $this->tokens->checkToken((string) $request->request->get('_token', ''));
-
-        $profileId = (int) $request->request->get('profile_id', 0);
-        $modules = (array) $request->request->all('module');
-
         $event = new ProfileEvent();
-        $event->setId($profileId);
-        $event->setModuleAccess($this->flattenAccessKeys($modules));
+        $event->setId((int) $request->request->get('profile_id', 0));
+        $event->setModuleAccess($this->flattenAccessKeys((array) $request->request->all('module')));
 
-        $this->events->dispatch($event, TheliaEvents::PROFILE_MODULE_ACCESS_UPDATE);
+        return $this->saveAccess($request, $event, TheliaEvents::PROFILE_MODULE_ACCESS_UPDATE, 'Profile module rights update', 'module rights modified');
+    }
 
-        return new RedirectResponse($this->urls->generate('admin.configuration.profiles.update', ['profile_id' => $profileId]));
+    /**
+     * The rights of a profile go through the same gate as its other changes, so that the
+     * administration log keeps a line of who changed them.
+     */
+    private function saveAccess(Request $request, ProfileEvent $event, string $eventName, string $actionLabel, string $logged): Response
+    {
+        $profileId = (int) $event->getId();
+        $editRoute = 'admin.configuration.profiles.update';
+
+        return $this->action->tokenAction(
+            resource: self::RESOURCE,
+            access: AccessManager::UPDATE,
+            request: $request,
+            event: $event,
+            eventName: $eventName,
+            actionLabel: $actionLabel,
+            successRoute: $editRoute,
+            successParameters: ['profile_id' => $profileId],
+            describeForLog: fn (ProfileEvent $done): array => $this->describeProfile($done, $logged, $this->translator->trans('No profile was modified.')),
+        );
     }
 
     #[Route('/delete', name: 'delete', methods: ['POST'])]
@@ -243,10 +239,10 @@ final class ProfileController
         return [\sprintf('Profile %s (ID %d) %s', $profile->getTitle(), $profile->getId(), $action), $profile->getId()];
     }
 
-    private function renderListWithError(): Response
+    private function renderListWithError(Request $request): Response
     {
         return new Response(
-            $this->twig->render(self::LIST_TEMPLATE, $this->buildListContext()),
+            $this->twig->render(self::LIST_TEMPLATE, $this->buildListContext($request)),
             Response::HTTP_BAD_REQUEST,
         );
     }
@@ -263,16 +259,23 @@ final class ProfileController
         $query = ProfileQuery::create();
         match ($sort->field) {
             'code' => $query->orderByCode($criteria),
-            'title' => $query->useProfileI18nQuery(null, Criteria::LEFT_JOIN)->filterByLocale($this->resolveDefaultLocale())->orderByTitle($criteria)->endUse(),
+            // The locale goes in the join, not in the WHERE clause: a row with no title
+            // in that locale stays in the list, sorted with the untitled ones.
+            'title' => $query
+                ->leftJoinProfileI18n('SortI18n')
+                ->addJoinCondition('SortI18n', 'SortI18n.Locale = ?', $request?->getLocale() ?? $this->resolveDefaultLocale())
+                ->orderBy('SortI18n.Title', $criteria)
+                ->orderById(Criteria::ASC),
             default => $query->orderById($criteria),
         };
         $profiles = $query->find();
         $rows = [];
-        $listLocale = $this->resolveDefaultLocale();
-        $createLocale = $request?->getLocale() ?? $listLocale;
+        $listLocale = $request?->getLocale() ?? $this->resolveDefaultLocale();
+        $createLocale = $listLocale;
 
+        $referenceLocale = $this->resolveDefaultLocale();
         foreach ($profiles as $profile) {
-            $rows[] = $this->profileToRow($profile->setLocale($listLocale));
+            $rows[] = $this->profileToRow($profile->setLocale($listLocale), $referenceLocale);
         }
 
         $createForm = $this->formFactory->createNamed('thelia_profile_create', ProfileType::class, [
@@ -313,7 +316,7 @@ final class ProfileController
             'edit_language_id' => (int) $editLang->getId(),
             'update_form' => $updateForm->createView(),
             'resources' => ResourceQuery::create()->orderByCode()->find(),
-            'modules' => ModuleQuery::create()->filterByActivate(1)->orderByCode()->find(),
+            'modules' => ModuleQuery::create()->orderByCode()->find(),
             'resource_access' => $this->buildAccessMap($profile, 'Resource'),
             'module_access' => $this->buildAccessMap($profile, 'Module'),
             'access_codes' => [
@@ -349,10 +352,14 @@ final class ProfileController
     /**
      * @return array<string, mixed>
      */
-    private function profileToRow(Profile $profile): array
+    private function profileToRow(Profile $profile, string $referenceLocale): array
     {
         $id = $profile->getId();
-        $title = $profile->getTitle() ?: $profile->getCode();
+        $title = $profile->getTitle();
+        if ($title === null || $title === '') {
+            // No title in the language of the page: the one of the shop, then the code.
+            $title = $profile->setLocale($referenceLocale)->getTitle() ?: $profile->getCode();
+        }
 
         $actions = [
             new RowAction(

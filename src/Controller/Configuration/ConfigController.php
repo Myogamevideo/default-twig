@@ -17,6 +17,7 @@ namespace BackOfficeDefaultTwigBundle\Controller\Configuration;
 use BackOfficeDefaultTwigBundle\Form\Config\ConfigType;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFormAction;
+use BackOfficeDefaultTwigBundle\Service\I18n\EditLocaleResolver;
 use BackOfficeDefaultTwigBundle\UiComponents\DataTable\ListSort;
 use BackOfficeDefaultTwigBundle\UiComponents\DataTable\RowAction;
 use Propel\Runtime\ActiveQuery\Criteria;
@@ -39,6 +40,7 @@ use Thelia\Core\Template\TemplateDefinition;
 use Thelia\Core\Template\TemplateHelperInterface;
 use Thelia\Model\Config;
 use Thelia\Model\ConfigQuery;
+use Thelia\Model\Lang;
 use Thelia\Tools\TokenProvider;
 use Twig\Environment;
 
@@ -59,6 +61,7 @@ final class ConfigController
         private readonly TranslatorInterface $translator,
         private readonly EventDispatcherInterface $events,
         private readonly TemplateHelperInterface $templateHelper,
+        private readonly EditLocaleResolver $editLocale,
     ) {
     }
 
@@ -94,7 +97,7 @@ final class ConfigController
     }
 
     #[Route('/create', name: 'create', methods: ['POST'])]
-    public function create(): Response
+    public function create(Request $request): Response
     {
         $form = $this->formFactory->createNamed('thelia_config_create', ConfigType::class, null, [
         ]);
@@ -118,7 +121,7 @@ final class ConfigController
             },
             actionLabel: 'Variable creation',
             successRoute: self::LIST_ROUTE,
-            renderError: fn (): Response => $this->renderListWithError(),
+            renderError: fn (): Response => $this->renderListWithError($request),
             describeForLog: fn (ConfigCreateEvent $event): array => $this->describeCreated($event),
         );
     }
@@ -165,7 +168,7 @@ final class ConfigController
             },
             actionLabel: 'Variable update',
             successRoute: self::LIST_ROUTE,
-            renderError: fn (): Response => $this->renderListWithError(),
+            renderError: fn (): Response => $this->renderListWithError($request),
             describeForLog: fn (ConfigUpdateEvent $event): array => $this->describeUpdated($event),
         );
     }
@@ -181,7 +184,7 @@ final class ConfigController
             eventName: TheliaEvents::CONFIG_DELETE,
             actionLabel: 'Variable deletion',
             successRoute: self::LIST_ROUTE,
-            renderError: fn (): Response => $this->renderListWithError(),
+            renderError: fn (): Response => $this->renderListWithError($request),
         );
     }
 
@@ -213,10 +216,10 @@ final class ConfigController
         return [\sprintf('Variable %s (ID %d) modified', $config->getName(), $config->getId()), $config->getId()];
     }
 
-    private function renderListWithError(): Response
+    private function renderListWithError(Request $request): Response
     {
         return new Response(
-            $this->twig->render(self::LIST_TEMPLATE, $this->buildListContext()),
+            $this->twig->render(self::LIST_TEMPLATE, $this->buildListContext($request)),
             Response::HTTP_BAD_REQUEST,
         );
     }
@@ -242,14 +245,17 @@ final class ConfigController
         $editForms = [];
         $defaultLocale = $this->resolveDefaultLocale();
         $displayLocale = $request?->getLocale() ?? $defaultLocale;
+        // The dialogs edit the wording of a variable: it is content, written in the language being edited.
+        $editLang = $request !== null ? $this->editLocale->resolveFromRequest($request) : Lang::getDefaultLanguage();
+        $editLocale = $editLang->getLocale() ?? $defaultLocale;
 
         foreach ($configs as $config) {
             $rows[] = $this->configToRow($config, $displayLocale, $defaultLocale);
-            $editForms[$config->getId()] = $this->createEditForm($config, $defaultLocale)->createView();
+            $editForms[$config->getId()] = $this->createEditForm($config, $editLocale)->createView();
         }
 
         $createForm = $this->formFactory->createNamed('thelia_config_create', ConfigType::class, [
-            'locale' => $defaultLocale,
+            'locale' => $editLocale,
         ], [
         ]);
 
@@ -257,6 +263,7 @@ final class ConfigController
             'rows' => $rows,
             'edit_forms' => $editForms,
             'create_form' => $createForm->createView(),
+            'edit_language_id' => (int) $editLang->getId(),
             'sort_field' => $sort->field,
             'sort_direction' => $sort->direction,
         ];
@@ -417,9 +424,9 @@ final class ConfigController
         return 'thelia_config_update';
     }
 
-    private function createEditForm(Config $config, string $defaultLocale): FormInterface
+    private function createEditForm(Config $config, string $editLocale): FormInterface
     {
-        $config->setLocale($defaultLocale);
+        $config->setLocale($editLocale);
 
         return $this->formFactory->createNamed('thelia_config_update_'.$config->getId(), ConfigType::class, [
             'id' => $config->getId(),
@@ -428,7 +435,7 @@ final class ConfigController
             'value' => $config->getValue(),
             'hidden' => (bool) $config->getHidden(),
             'secured' => (bool) $config->getSecured(),
-            'locale' => $defaultLocale,
+            'locale' => $editLocale,
             'chapo' => $config->getChapo(),
             'description' => $config->getDescription(),
             'postscriptum' => $config->getPostscriptum(),

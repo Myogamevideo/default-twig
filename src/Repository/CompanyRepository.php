@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace BackOfficeDefaultTwigBundle\Repository;
 
 use BackOfficeDefaultTwigBundle\Service\Order\OrderAccess;
+use BackOfficeDefaultTwigBundle\Service\Sales\PortfolioAccess;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Thelia\Model\AddressQuery;
 use Thelia\Model\Company;
@@ -22,6 +23,8 @@ use Thelia\Model\CompanyCustomerQuery;
 use Thelia\Model\CompanyQuery;
 use Thelia\Model\Customer;
 use Thelia\Model\CustomerQuery;
+use Thelia\Model\Map\CompanyCustomerTableMap;
+use Thelia\Model\Map\CustomerTableMap;
 use Thelia\Model\OrderQuery;
 
 /**
@@ -48,6 +51,7 @@ final readonly class CompanyRepository
 
     public function __construct(
         private OrderAccess $orderAccess,
+        private ?PortfolioAccess $portfolio = null,
     ) {
     }
 
@@ -160,7 +164,10 @@ final readonly class CompanyRepository
 
     public function countBuyers(int $companyId): int
     {
-        return CompanyCustomerQuery::create()->filterByCompanyId($companyId)->count();
+        $query = CompanyCustomerQuery::create()->filterByCompanyId($companyId);
+        $this->portfolio?->restrict($query, CompanyCustomerTableMap::COL_CUSTOMER_ID);
+
+        return $query->count();
     }
 
     public function countOrders(int $companyId): int
@@ -174,12 +181,14 @@ final readonly class CompanyRepository
     /**
      * One page of the buyers, with the customer and the role each holds, read by one query.
      *
-     * @return list<array{linkId: int, customerId: int, roleId: int, roleCode: string, roleCompanyId: int|null, ref: string, firstname: string, lastname: string, email: string, enabled: bool, orderLimit: string|null, periodLimit: string|null, period: string|null}>
+     * @return list<array{linkId: int, customerId: int, roleId: int, roleCode: string, roleCompanyId: int|null, ref: string, firstname: string, lastname: string, email: string, enabled: bool, orderLimit: string|null, periodLimit: string|null, period: string|null, approvalAlways: bool}>
      */
     public function buyersPage(int $companyId, int $page): array
     {
-        $rows = CompanyCustomerQuery::create()
-            ->filterByCompanyId($companyId)
+        $query = CompanyCustomerQuery::create()->filterByCompanyId($companyId);
+        $this->portfolio?->restrict($query, CompanyCustomerTableMap::COL_CUSTOMER_ID);
+
+        $rows = $query
             ->joinCustomer()
             ->joinCompanyRole()
             ->withColumn('Customer.Ref', 'CustomerRef')
@@ -192,7 +201,7 @@ final readonly class CompanyRepository
             ->orderById()
             ->offset((max(1, $page) - 1) * self::BUYER_PAGE_SIZE)
             ->limit(self::BUYER_PAGE_SIZE)
-            ->select(['Id', 'CustomerId', 'CompanyRoleId', 'OrderLimit', 'PeriodLimit', 'Period', 'CustomerRef', 'CustomerFirstname', 'CustomerLastname', 'CustomerEmail', 'CustomerEnable', 'RoleCode', 'RoleCompanyId'])
+            ->select(['Id', 'CustomerId', 'CompanyRoleId', 'OrderLimit', 'PeriodLimit', 'Period', 'ApprovalAlways', 'CustomerRef', 'CustomerFirstname', 'CustomerLastname', 'CustomerEmail', 'CustomerEnable', 'RoleCode', 'RoleCompanyId'])
             ->find();
 
         $buyers = [];
@@ -211,6 +220,7 @@ final readonly class CompanyRepository
                 'orderLimit' => null === $row['OrderLimit'] ? null : (string) $row['OrderLimit'],
                 'periodLimit' => null === $row['PeriodLimit'] ? null : (string) $row['PeriodLimit'],
                 'period' => null === $row['Period'] ? null : (string) $row['Period'],
+                'approvalAlways' => 1 === (int) $row['ApprovalAlways'],
             ];
         }
 
@@ -230,11 +240,14 @@ final readonly class CompanyRepository
             return [];
         }
 
-        $customers = CustomerQuery::create()
+        $matching = CustomerQuery::create()
             ->condition('by_email', 'customer.email = ?', $lookup)
             ->condition('by_ref', 'customer.ref = ?', $lookup)
             ->where(['by_email', 'by_ref'], Criteria::LOGICAL_OR)
-            ->filterByAnonymizedAt(null, Criteria::ISNULL)
+            ->filterByAnonymizedAt(null, Criteria::ISNULL);
+        $this->portfolio?->restrict($matching, CustomerTableMap::COL_ID);
+
+        $customers = $matching
             ->orderById()
             ->limit(self::LOOKUP_LIMIT)
             ->find();
@@ -339,7 +352,9 @@ final readonly class CompanyRepository
         }
 
         $names = [];
-        $rows = CustomerQuery::create()->filterById($ids, Criteria::IN)->select(['Id', 'Firstname', 'Lastname', 'Email'])->find();
+        $named = CustomerQuery::create()->filterById($ids, Criteria::IN);
+        $this->portfolio?->restrict($named, CustomerTableMap::COL_ID);
+        $rows = $named->select(['Id', 'Firstname', 'Lastname', 'Email'])->find();
 
         foreach ($rows as $row) {
             $name = trim($row['Firstname'].' '.$row['Lastname']);
@@ -380,7 +395,7 @@ final readonly class CompanyRepository
     /**
      * What a customer holds in a company: the company, the role and the limits, or null.
      *
-     * @return array{companyId: int, companyName: string, companyActive: bool, roleCode: string, roleId: int, orderLimit: string|null, periodLimit: string|null, period: string|null}|null
+     * @return array{companyId: int, companyName: string, companyActive: bool, roleCode: string, roleId: int, orderLimit: string|null, periodLimit: string|null, period: string|null, approvalAlways: bool}|null
      */
     public function membershipOfCustomer(int $customerId): ?array
     {
@@ -391,7 +406,7 @@ final readonly class CompanyRepository
             ->withColumn('Company.Name', 'CompanyName')
             ->withColumn('Company.Active', 'CompanyActive')
             ->withColumn('CompanyRole.Code', 'RoleCode')
-            ->select(['CompanyId', 'CompanyRoleId', 'OrderLimit', 'PeriodLimit', 'Period', 'CompanyName', 'CompanyActive', 'RoleCode'])
+            ->select(['CompanyId', 'CompanyRoleId', 'OrderLimit', 'PeriodLimit', 'Period', 'ApprovalAlways', 'CompanyName', 'CompanyActive', 'RoleCode'])
             ->findOne();
 
         if (null === $row) {
@@ -407,6 +422,7 @@ final readonly class CompanyRepository
             'orderLimit' => null === $row['OrderLimit'] ? null : (string) $row['OrderLimit'],
             'periodLimit' => null === $row['PeriodLimit'] ? null : (string) $row['PeriodLimit'],
             'period' => null === $row['Period'] ? null : (string) $row['Period'],
+            'approvalAlways' => 1 === (int) $row['ApprovalAlways'],
         ];
     }
 
@@ -437,8 +453,10 @@ final readonly class CompanyRepository
         }
 
         $counts = [];
-        $rows = CompanyCustomerQuery::create()
-            ->filterByCompanyId($companyIds, Criteria::IN)
+        $query = CompanyCustomerQuery::create()->filterByCompanyId($companyIds, Criteria::IN);
+        $this->portfolio?->restrict($query, CompanyCustomerTableMap::COL_CUSTOMER_ID);
+
+        $rows = $query
             ->groupByCompanyId()
             ->withColumn('COUNT(*)', 'buyer_count')
             ->select(['CompanyId', 'buyer_count'])

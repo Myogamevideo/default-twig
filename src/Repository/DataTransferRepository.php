@@ -15,12 +15,16 @@ declare(strict_types=1);
 namespace BackOfficeDefaultTwigBundle\Repository;
 
 use BackOfficeDefaultTwigBundle\Service\Admin\ImportTemplateBuilder;
+use BackOfficeDefaultTwigBundle\Service\I18n\EditLocaleResolver;
+use Symfony\Component\HttpFoundation\Request;
 use Thelia\Model\Export;
+use Thelia\Model\ExportCategory;
 use Thelia\Model\ExportCategoryQuery;
 use Thelia\Model\ExportJob;
 use Thelia\Model\ExportJobQuery;
 use Thelia\Model\ExportQuery;
 use Thelia\Model\Import;
+use Thelia\Model\ImportCategory;
 use Thelia\Model\ImportCategoryQuery;
 use Thelia\Model\ImportJob;
 use Thelia\Model\ImportJobQuery;
@@ -37,6 +41,7 @@ final readonly class DataTransferRepository
 {
     public function __construct(
         private ImportTemplateBuilder $importTemplateBuilder,
+        private EditLocaleResolver $editLocale,
     ) {
     }
 
@@ -48,6 +53,44 @@ final readonly class DataTransferRepository
     }
 
     /**
+     * The exports of these refs, shown in the locale: one query, whatever their number.
+     *
+     * @param list<string> $refs
+     *
+     * @return array<string, Export> by ref, the refs no export has left out
+     */
+    public function findExportsByRefs(array $refs, string $locale): array
+    {
+        if ([] === $refs) {
+            return [];
+        }
+
+        $exports = [];
+        foreach (ExportQuery::create()->filterByRef($refs)->joinWithI18n($locale)->find() as $export) {
+            $this->showIn($export, $locale);
+            $exports[(string) $export->getRef()] = $export;
+        }
+
+        return $exports;
+    }
+
+    /**
+     * Every import, in the order of the list, shown in the locale: one query.
+     *
+     * @return list<Import>
+     */
+    public function findImports(string $locale): array
+    {
+        $imports = self::listOf(ImportQuery::create()->joinWithI18n($locale)->orderByImportCategoryId()->orderByPosition()->find());
+
+        foreach ($imports as $import) {
+            $this->showIn($import, $locale);
+        }
+
+        return $imports;
+    }
+
+    /**
      * @param (callable(Export): bool)|null $mayRun keeps the exports the administrator may run; every export when null
      *
      * @return list<array{id: int, title: string, exports: list<array{id: int, ref: string, title: string, description: string, position: int, handler_available: bool}>}>
@@ -56,14 +99,14 @@ final readonly class DataTransferRepository
     {
         $categories = [];
         foreach (ExportCategoryQuery::create()->orderByPosition()->find() as $category) {
-            $category->setLocale($locale);
+            $this->showIn($category, $locale);
             $exports = [];
             foreach (ExportQuery::create()->filterByExportCategoryId($category->getId())->orderByPosition()->find() as $export) {
                 // An export of a resource the administrator does not hold is not listed.
                 if (null !== $mayRun && !$mayRun($export)) {
                     continue;
                 }
-                $export->setLocale($locale);
+                $this->showIn($export, $locale);
                 $exports[] = [
                     'id' => (int) $export->getId(),
                     'ref' => (string) $export->getRef(),
@@ -92,14 +135,14 @@ final readonly class DataTransferRepository
     {
         $categories = [];
         foreach (ImportCategoryQuery::create()->orderByPosition()->find() as $category) {
-            $category->setLocale($locale);
+            $this->showIn($category, $locale);
             $imports = [];
             foreach (ImportQuery::create()->filterByImportCategoryId($category->getId())->orderByPosition()->find() as $import) {
                 // An import of a resource the administrator does not hold is not listed.
                 if (null !== $mayView && !$mayView($import)) {
                     continue;
                 }
-                $import->setLocale($locale);
+                $this->showIn($import, $locale);
                 $imports[] = [
                     'id' => (int) $import->getId(),
                     'ref' => (string) $import->getRef(),
@@ -131,13 +174,16 @@ final readonly class DataTransferRepository
     }
 
     /**
-     * The last jobs of every administrator, or of one only.
+     * The last jobs of every administrator, or of one only, each with the title of its export in
+     * the given language (the language of the interface); the shop's default language
+     * stands in for a export that has no title there.
      *
      * @return list<ExportJob>
      */
-    public function findRecentExportJobs(int $limit, ?int $authorId = null, bool $everyAuthor = false): array
+    public function findRecentExportJobs(int $limit, ?int $authorId = null, bool $everyAuthor = false, ?string $locale = null): array
     {
-        $locale = $this->defaultLocale();
+        $defaultLocale = $this->defaultLocale();
+        $locale ??= $defaultLocale;
         // The export and its title come with each job: one query for the list.
         $query = ExportJobQuery::create()
             ->joinWithExport()
@@ -156,20 +202,23 @@ final readonly class DataTransferRepository
         $jobs = self::listOf($query->find());
 
         foreach ($jobs as $job) {
-            $job->getExport()->setLocale($locale);
+            $this->showIn($job->getExport(), $locale, $defaultLocale);
         }
 
         return $jobs;
     }
 
     /**
-     * The last jobs of every administrator, or of one only.
+     * The last jobs of every administrator, or of one only, each with the title of its import in
+     * the given language (the language of the interface); the shop's default language
+     * stands in for a import that has no title there.
      *
      * @return list<ImportJob>
      */
-    public function findRecentImportJobs(int $limit, ?int $authorId = null, bool $everyAuthor = false): array
+    public function findRecentImportJobs(int $limit, ?int $authorId = null, bool $everyAuthor = false, ?string $locale = null): array
     {
-        $locale = $this->defaultLocale();
+        $defaultLocale = $this->defaultLocale();
+        $locale ??= $defaultLocale;
         // The import and its title come with each job: one query for the list.
         $query = ImportJobQuery::create()
             ->joinWithImport()
@@ -188,7 +237,7 @@ final readonly class DataTransferRepository
         $jobs = self::listOf($query->find());
 
         foreach ($jobs as $job) {
-            $job->getImport()->setLocale($locale);
+            $this->showIn($job->getImport(), $locale, $defaultLocale);
         }
 
         return $jobs;
@@ -210,7 +259,41 @@ final readonly class DataTransferRepository
     }
 
     /**
-     * The locale the screens show the exports and imports in.
+     * The locale the screens show the exports and imports in: the language of the
+     * interface, the shop's default language when there is no request. They are lookup
+     * lists, not content the administrator edits.
+     */
+    public function displayLocale(?Request $request): string
+    {
+        return $request?->getLocale() ?? $this->defaultLocale();
+    }
+
+    /**
+     * The language the administrator edits in, the shop's default language when there is no request.
+     */
+    public function editLocale(?Request $request): string
+    {
+        if (null === $request) {
+            return $this->defaultLocale();
+        }
+
+        return $this->editLocale->resolveFromRequest($request)->getLocale() ?? $this->defaultLocale();
+    }
+
+    /**
+     * Shows an export, an import or a category in a locale; the shop's default language
+     * stands in when it has no title there, so a screen never goes blank.
+     */
+    public function showIn(Export|Import|ExportCategory|ImportCategory $definition, string $locale, ?string $defaultLocale = null): void
+    {
+        $definition->setLocale($locale);
+        if ('' === (string) $definition->getTitle()) {
+            $definition->setLocale($defaultLocale ?? $this->defaultLocale());
+        }
+    }
+
+    /**
+     * The shop's default language.
      */
     public function defaultLocale(): string
     {

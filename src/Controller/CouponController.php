@@ -48,6 +48,7 @@ use Thelia\Domain\Promotion\Coupon\CouponFactory;
 use Thelia\Domain\Promotion\Coupon\Service\CouponManager;
 use Thelia\Model\Coupon;
 use Thelia\Model\CouponCountry;
+use Thelia\Model\CouponI18nQuery;
 use Thelia\Model\CouponModule;
 use Thelia\Model\CouponQuery;
 use Thelia\Model\LangQuery;
@@ -109,7 +110,13 @@ final class CouponController
             'is_enabled' => $query->orderByIsEnabled($criteria),
             'expiration_date' => $query->orderByExpirationDate($criteria),
             'priority' => $query->orderByPriority($criteria)->orderByCode(Criteria::ASC),
-            'title' => $query->useCouponI18nQuery(null, Criteria::LEFT_JOIN)->filterByLocale($locale)->orderByTitle($criteria)->endUse(),
+            // The locale goes in the join, not in the WHERE clause: a row with no title
+            // in that locale stays in the list, sorted with the untitled ones.
+            'title' => $query
+                ->leftJoinCouponI18n('SortI18n')
+                ->addJoinCondition('SortI18n', 'SortI18n.Locale = ?', $locale)
+                ->orderBy('SortI18n.Title', $criteria)
+                ->orderById(Criteria::ASC),
             default => $query->orderByCode($criteria),
         };
 
@@ -243,7 +250,7 @@ final class CouponController
             return $denied;
         }
 
-        $coupon = CouponQuery::create()->findPk($couponId);
+        $coupon = $this->findCouponForConditions($couponId);
         if ($coupon === null) {
             return new Response('', Response::HTTP_NOT_FOUND);
         }
@@ -273,7 +280,7 @@ final class CouponController
             return $denied;
         }
 
-        $coupon = CouponQuery::create()->findPk($couponId);
+        $coupon = $this->findCouponForConditions($couponId);
         if ($coupon === null) {
             return new Response('', Response::HTTP_NOT_FOUND);
         }
@@ -295,7 +302,7 @@ final class CouponController
             return $denied;
         }
 
-        $coupon = CouponQuery::create()->findPk($couponId);
+        $coupon = $this->findCouponForConditions($couponId);
         if ($coupon === null) {
             return new Response('', Response::HTTP_NOT_FOUND);
         }
@@ -340,7 +347,7 @@ final class CouponController
             return $denied;
         }
 
-        $coupon = CouponQuery::create()->findPk($couponId);
+        $coupon = $this->findCouponForConditions($couponId);
         if ($coupon === null) {
             return new Response('', Response::HTTP_NOT_FOUND);
         }
@@ -365,7 +372,7 @@ final class CouponController
             return $denied;
         }
 
-        $coupon = CouponQuery::create()->findPk($couponId);
+        $coupon = $this->findCouponForConditions($couponId);
         if ($coupon === null) {
             return new Response('', Response::HTTP_NOT_FOUND);
         }
@@ -409,11 +416,20 @@ final class CouponController
         $data = $request->request->all();
 
         $dateFormat = $this->defaultDateFormat();
-        $expiration = \DateTime::createFromFormat($dateFormat, (string) ($data['expirationDate'] ?? ''));
-        $start = isset($data['startDate']) && $data['startDate'] !== ''
-            ? (\DateTime::createFromFormat($dateFormat, (string) $data['startDate']) ?: null)
-            : null;
+        $postedExpiration = trim((string) ($data['expirationDate'] ?? ''));
+        $postedStart = trim((string) ($data['startDate'] ?? ''));
+        $expiration = \DateTime::createFromFormat($dateFormat, $postedExpiration);
+        $start = $postedStart !== '' ? \DateTime::createFromFormat($dateFormat, $postedStart) : null;
 
+        if ($postedExpiration !== '' && $expiration === false) {
+            return $this->renderWithError($request, $coupon, $this->unreadableDateMessage(false, $dateFormat));
+        }
+
+        if ($postedStart !== '' && $start === false) {
+            return $this->renderWithError($request, $coupon, $this->unreadableDateMessage(true, $dateFormat));
+        }
+
+        // An empty expiration date keeps the default the form proposes for a new coupon.
         if ($expiration === false) {
             $expiration = new \DateTime('+2 months');
         }
@@ -662,6 +678,55 @@ final class CouponController
         $defaultLang = LangQuery::create()->findOneByByDefault(1);
 
         return $defaultLang?->getLocale() ?? 'en_US';
+    }
+
+    private function unreadableDateMessage(bool $startDate, string $dateFormat): string
+    {
+        $parameters = ['%format%' => $dateFormat, '%example%' => (new \DateTime())->format($dateFormat)];
+
+        return $startDate
+            ? $this->translator->trans('The start date cannot be read. Use the format %format%, for example %example%.', $parameters)
+            : $this->translator->trans('The expiration date cannot be read. Use the format %format%, for example %example%.', $parameters);
+    }
+
+    /**
+     * Loads the coupon in a locale it is translated in, for every condition action.
+     * Reading its title, as the coupon factory and the update event do, on Propel's
+     * default locale gives a coupon without that translation an empty one, which the
+     * database refuses when the conditions are saved.
+     */
+    private function findCouponForConditions(int $couponId): ?Coupon
+    {
+        $coupon = CouponQuery::create()->findPk($couponId);
+        if ($coupon === null) {
+            return null;
+        }
+
+        $coupon->setLocale($this->translatedLocale($coupon));
+
+        return $coupon;
+    }
+
+    /**
+     * The default locale when the coupon is translated in it, otherwise the first
+     * locale the coupon is translated in: any existing translation will do, the
+     * update event only writes it back unchanged.
+     */
+    private function translatedLocale(Coupon $coupon): string
+    {
+        $defaultLocale = $this->defaultLocale();
+        $translatedLocales = CouponI18nQuery::create()
+            ->filterById($coupon->getId())
+            ->select(['locale'])
+            ->orderByLocale()
+            ->find()
+            ->getData();
+
+        if ($translatedLocales === [] || \in_array($defaultLocale, $translatedLocales, true)) {
+            return $defaultLocale;
+        }
+
+        return (string) $translatedLocales[0];
     }
 
     private function defaultDateFormat(): string

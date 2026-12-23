@@ -16,8 +16,8 @@ namespace BackOfficeDefaultTwigBundle\Tests\Http;
 
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
-use Symfony\Component\Mailer\Messenger\SendEmailMessage;
 use Symfony\Component\Mailer\Exception\TransportException as MailerTransportException;
+use Symfony\Component\Mailer\Messenger\SendEmailMessage;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
@@ -41,6 +41,7 @@ use Thelia\Model\ExportJobQuery;
 use Thelia\Model\ExportQuery;
 use Thelia\Model\ImportJobQuery;
 use Thelia\Model\ImportQuery;
+use Thelia\Model\Lang;
 use Thelia\Model\LangQuery;
 use Thelia\Scheduler\RecurringTaskFailures;
 use Thelia\Test\FixtureFactory;
@@ -230,6 +231,24 @@ final class BackgroundJobsScreenTest extends WebIntegrationTestCase
 
         self::assertStringNotContainsString('background-jobs-delete-'.$id, $this->html());
         self::assertStringNotContainsString('background-jobs-retry-'.$id, $this->html());
+    }
+
+    public function testTheRecentExportsAreTitledInTheLanguageOfTheInterface(): void
+    {
+        $export = ExportQuery::create()->findOneByRef('thelia.export.orders');
+        self::assertNotNull($export);
+        $french = LangQuery::create()->findOneByLocale('fr_FR');
+        self::assertNotNull($french);
+        $export->setLocale('fr_FR')->setTitle('Commandes du back-office')->save($this->getPropelConnection());
+        $job = (new ExportJob())->setExportId($export->getId())->setStatus('done')->setSerializer('thelia.csv');
+        $job->save($this->getPropelConnection());
+        $this->loginAs($this->factory->admin());
+
+        $this->client->request('GET', self::URL.'?lang='.$french->getCode().'&edit_language_id='.Lang::getDefaultLanguage()->getId());
+
+        $row = $this->client->getCrawler()->filter('[data-testid="background-jobs-export-'.$job->getId().'"]');
+        self::assertCount(1, $row);
+        self::assertStringContainsString('Commandes du back-office', $row->text(), 'The export is titled in the language of the interface, whatever language is being edited.');
     }
 
     /**

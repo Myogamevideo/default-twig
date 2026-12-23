@@ -140,7 +140,7 @@
                             <hr>
 
                             <label class="form-label" for="rule-product-categories">{{ 'Named products'|trans }}</label>
-                            <p class="form-text mt-0">{{ 'For the special cases a criterion cannot express: pick categories, load their products and tick the ones the rule names. A named product is covered whatever the other criteria say about it.'|trans }}</p>
+                            <p class="form-text mt-0">{{ 'For the special cases a criterion cannot express: pick categories, load their products and tick the ones the rule names. A named product is covered only if it also matches the other criteria.'|trans }}</p>
                             <div class="d-flex flex-wrap gap-2 align-items-end mb-2">
                                 <div class="flex-grow-1">
                                     <select id="rule-product-categories" multiple size="4" class="form-select" data-bo-catalog-price-rule-form-target="productCategories" data-testid="catalog-price-rule-product-categories">
@@ -205,6 +205,7 @@
                                         testid: 'catalog-price-rule-customers',
                                         id: 'rule-customers-select',
                                         with_email: can_target_customers,
+                                        search_url: path('admin.customers.picker'),
                                     } only %}
                                     <div class="form-text">{{ 'A reserved rule is resolved when the customer reads a price; its prices are not stored ahead of time.'|trans }}</div>
                                 </div>
@@ -304,7 +305,8 @@
                                 {{ form_widget(form.effect_type, { attr: { class: 'form-select', 'data-testid': 'catalog-price-rule-effect-type', 'data-bo-catalog-price-rule-form-target': 'effectType', 'data-action': 'change->bo-catalog-price-rule-form#update' } }) }}
                             </div>
                             <div data-bo-catalog-price-rule-form-target="percentageField" class="mb-0 {{ form.effect_type.vars.value == constant('Thelia\\Model\\CatalogPriceRule::EFFECT_TYPE_PERCENTAGE') ? '' : 'd-none' }}">
-                                {{ form_label(form.percentage_value) }}
+                                {# Shown only for the percentage effect, where the save refuses it empty. #}
+                                {{ form_label(form.percentage_value, null, { required: true }) }}
                                 <div class="input-group">
                                     {{ form_widget(form.percentage_value, { attr: { class: 'form-control', min: 0, max: 100, step: '0.01', 'data-testid': 'catalog-price-rule-percentage' } }) }}
                                     <span class="input-group-text">%</span>

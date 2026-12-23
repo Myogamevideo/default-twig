@@ -34,6 +34,7 @@ use BackOfficeDefaultTwigBundle\Service\Customer\CustomerOverviewProvider;
 use BackOfficeDefaultTwigBundle\Service\Customer\CustomerPaymentMethodsProvider;
 use BackOfficeDefaultTwigBundle\Service\I18n\CountryStateProvider;
 use BackOfficeDefaultTwigBundle\Service\I18n\StateChoiceProvider;
+use BackOfficeDefaultTwigBundle\Service\Sales\PortfolioAccess;
 use BackOfficeDefaultTwigBundle\Service\SaleUnit\RestrictedAdminGuard;
 use BackOfficeDefaultTwigBundle\Service\Subscription\CustomerSubscriptionsProvider;
 use BackOfficeDefaultTwigBundle\Service\Tag\TagSwatch;
@@ -112,6 +113,7 @@ final class CustomerController
         private readonly RestrictedAdminGuard $restricted,
         private readonly CompanyLinks $companyLinks,
         private readonly CompanyRepository $companies,
+        private readonly PortfolioAccess $portfolio,
     ) {
     }
 
@@ -126,6 +128,13 @@ final class CustomerController
         $locale = $request->getLocale();
         $filters = CustomerFilters::fromRequest($request);
         $companyVisible = $this->companyLinks->isVisible();
+        $ordersVisible = $this->access->canView(AdminResources::ORDER);
+
+        // The number of orders, the total spent and the last order come from the orders: the
+        // right on the customers does not open them, as on the customer sheet.
+        if (!$ordersVisible) {
+            $filters = $filters->withoutOrderFigures();
+        }
 
         // The company is no part of what the right on the customers opens: without the right
         // on the companies, a filter on it would tell who belongs to one.
@@ -140,15 +149,17 @@ final class CustomerController
             $customerIds[] = (int) $customer->getId();
         }
 
-        $orderCounts = $this->customerRepository->findOrderCounts($customerIds);
-        $totalsSpent = $this->customerRepository->findTotalSpentByCustomer($customerIds);
-        $lastOrders = $this->customerRepository->findLastOrderDateByCustomer($customerIds);
+        $orderCounts = $ordersVisible ? $this->customerRepository->findOrderCounts($customerIds) : [];
+        $totalsSpent = $ordersVisible ? $this->customerRepository->findTotalSpentByCustomer($customerIds) : [];
+        $lastOrders = $ordersVisible ? $this->customerRepository->findLastOrderDateByCustomer($customerIds) : [];
         $phones = $this->customerRepository->findPrimaryPhones($customerIds);
         $primaryCountryIds = $this->customerRepository->findPrimaryCountryIds($customerIds);
         $groupLabels = array_column($this->filterCatalog->groups($locale), 'title', 'id');
         $countriesIndex = $this->buildCountriesIndex($primaryCountryIds, $locale);
         $tagsByCustomer = $this->tags->findTagsForMany(TagElement::ELEMENT_KEY_CUSTOMER, $customerIds);
         $companiesByCustomer = $companyVisible ? $this->companies->companiesOfCustomers($customerIds) : [];
+        $salesRepColumn = $this->filterCatalog->salesReps() !== [];
+        $salesRepsByCustomer = $salesRepColumn ? $this->customerRepository->findSalesRepsByCustomer($customerIds) : [];
 
         $rows = [];
         foreach ($paginated['rows'] as $customer) {
@@ -168,10 +179,17 @@ final class CustomerController
                 tags: $tagsByCustomer[$customerId] ?? [],
                 groupLabel: $groupLabels[(int) $customer->getCustomerGroupId()] ?? '',
                 company: $companiesByCustomer[$customerId] ?? null,
+                salesReps: $salesRepsByCustomer[$customerId] ?? [],
             );
         }
 
         $filtersPresented = $this->filterPresenter->present($filters, $locale);
+        if (!$ordersVisible) {
+            $filtersPresented['quick_chips'] = array_values(array_filter(
+                $filtersPresented['quick_chips'],
+                static fn (array $chip): bool => CustomerFilters::PERIOD_TOP_SPENDERS !== $chip['code'],
+            ));
+        }
 
         return new Response($this->twig->render(self::LIST_TEMPLATE, [
             'rows' => $rows,
@@ -181,6 +199,8 @@ final class CustomerController
             'current_page' => $page,
             'filters' => $filtersPresented,
             'company_column' => $companyVisible,
+            'order_columns' => $ordersVisible,
+            'sales_rep_column' => $salesRepColumn,
             'query_params' => $filters->toQueryParams(),
             'create_form' => $this->buildCreateForm($locale)->createView(),
         ]));
@@ -219,21 +239,22 @@ final class CustomerController
         }
 
         $customerId = (int) $request->query->get('customer_id', 0);
+        $this->portfolio->assertReaches($customerId);
         $customer = CustomerQuery::create()->findPk($customerId);
         if ($customer === null) {
             return new RedirectResponse($this->urls->generate(self::LIST_ROUTE));
         }
 
         $hasAddress = $customer->getDefaultAddress() !== null;
-        $form = $this->buildUpdateForm($this->defaultLocale(), $this->customerToFormData($customer), $hasAddress);
+        $form = $this->buildUpdateForm($request->getLocale(), $this->customerToFormData($customer), $hasAddress);
         $addressCreateForm = $this->formFactory->createNamed(
             'thelia_address_create',
             AddressType::class,
             ['customer_id' => $customer->getId()],
             [
                 'title_choices' => $this->titleService->getTitleAsFormChoices(),
-                'country_choices' => $this->countryChoices($this->defaultLocale()),
-                'states' => $this->stateChoices->forLocale($this->defaultLocale()),
+                'country_choices' => $this->countryChoices($request->getLocale()),
+                'states' => $this->stateChoices->forLocale($request->getLocale()),
             ],
         );
 
@@ -261,7 +282,7 @@ final class CustomerController
             'customer_company' => $this->companyLinks->ofCustomer($customerId, $request->getLocale()),
             'can_view_subscriptions' => $this->subscriptions->canView(),
             'subscriptions' => $this->subscriptions->forCustomer($customerId, $request->getLocale()),
-            'recent_orders' => $overview->canViewOrders ? $this->customerOrdersPage($customerId, $ordersPage, $ordersPerPage) : [],
+            'recent_orders' => $overview->canViewOrders ? $this->customerOrdersPage($customerId, $ordersPage, $ordersPerPage, $request->getLocale()) : [],
             'orders_total' => $ordersTotal,
             'orders_page' => $ordersPage,
             'orders_last_page' => $ordersLastPage,
@@ -277,7 +298,7 @@ final class CustomerController
             return $denied;
         }
 
-        $form = $this->buildCreateForm($this->defaultLocale());
+        $form = $this->buildCreateForm($request->getLocale());
 
         return $this->action->submit(
             resource: self::RESOURCE,
@@ -301,6 +322,7 @@ final class CustomerController
         }
 
         $customerId = (int) $request->request->get('id', $request->request->get('customer_id', 0));
+        $this->portfolio->assertReaches($customerId);
         $customer = CustomerQuery::create()->findPk($customerId);
         if ($customer === null) {
             return new RedirectResponse($this->urls->generate(self::LIST_ROUTE));
@@ -315,7 +337,7 @@ final class CustomerController
         $hasAddress = $customer->getDefaultAddress() !== null;
         // A restricted administrator's group field is disabled: it keeps the group the account holds.
         $form = $this->buildUpdateForm(
-            $this->defaultLocale(),
+            $request->getLocale(),
             $this->restricted->isRestricted() ? ['customer_group_id' => $customer->getCustomerGroupId()] : null,
             $hasAddress,
         );
@@ -385,6 +407,7 @@ final class CustomerController
     public function delete(Request $request): Response
     {
         $customerId = (int) ($request->request->get('customer_id') ?? $request->query->get('customer_id') ?? 0);
+        $this->portfolio->assertReaches($customerId);
         $customer = CustomerQuery::create()->findPk($customerId);
         if ($customer === null) {
             return new RedirectResponse($this->urls->generate(self::LIST_ROUTE));
@@ -558,7 +581,11 @@ final class CustomerController
      */
     private function createdCustomerParameters(CustomerCreateOrUpdateEvent $event): array
     {
-        return ['customer_id' => (int) ($event->getCustomer()?->getId() ?? 0)];
+        $customerId = (int) ($event->getCustomer()?->getId() ?? 0);
+        // Read once the customer exists, before the redirection to their sheet.
+        $this->portfolio->adopt($customerId);
+
+        return ['customer_id' => $customerId];
     }
 
     /**
@@ -583,23 +610,30 @@ final class CustomerController
     /**
      * @return list<array{id: int, ref: string, created_at: \DateTimeInterface|null, status_title: string, status_color: string, amount: float, currency_code: string, edit_url: string}>
      */
-    private function customerOrdersPage(int $customerId, int $page, int $perPage): array
+    private function customerOrdersPage(int $customerId, int $page, int $perPage, string $locale): array
     {
         $orders = $this->orderRepository->findByCustomerPage($customerId, $page, $perPage);
         $amounts = $this->orderRepository->findTotalAmountByOrder(
             array_map(static fn (Order $order): int => (int) $order->getId(), iterator_to_array($orders)),
         );
 
+        // One read for every status title and colour: asking each status of the page for its title
+        // costs a query per distinct status.
+        $statuses = [];
+        foreach ($this->orderRepository->findStatusesLocalized($locale) as $status) {
+            $statuses[$status['id']] = $status;
+        }
+
         $rows = [];
         foreach ($orders as $order) {
-            $status = $order->getOrderStatus();
+            $status = $statuses[(int) $order->getStatusId()] ?? null;
             $currency = $order->getCurrency();
             $rows[] = [
                 'id' => (int) $order->getId(),
                 'ref' => (string) $order->getRef(),
                 'created_at' => $order->getCreatedAt(),
-                'status_title' => $status !== null ? (string) $status->getTitle() : '',
-                'status_color' => $status !== null ? (string) $status->getColor() : '#6c757d',
+                'status_title' => $status['title'] ?? '',
+                'status_color' => $status['color'] ?? '#6c757d',
                 'amount' => $amounts[(int) $order->getId()] ?? (float) $order->getTotalAmount(),
                 'currency_code' => (string) $currency->getCode(),
                 'edit_url' => $this->urls->generate('admin.order.update.view', ['order_id' => (int) $order->getId()]),
@@ -793,7 +827,7 @@ final class CustomerController
     private function countryChoices(string $locale): array
     {
         $choices = [];
-        foreach ($this->countryStates->countries($locale) as $country) {
+        foreach ($this->countryStates->labelledCountries($locale) as $country) {
             if ($country['title'] === '') {
                 continue;
             }
@@ -815,13 +849,6 @@ final class CustomerController
         }
 
         return $choices;
-    }
-
-    private function defaultLocale(): string
-    {
-        $defaultLang = LangQuery::create()->findOneByByDefault(1);
-
-        return $defaultLang?->getLocale() ?? 'en_US';
     }
 
     private function stringOrNull(mixed $value): ?string

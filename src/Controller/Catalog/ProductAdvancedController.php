@@ -16,8 +16,11 @@ namespace BackOfficeDefaultTwigBundle\Controller\Catalog;
 
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFormAction;
+use BackOfficeDefaultTwigBundle\Service\Admin\AdminLogger;
+use BackOfficeDefaultTwigBundle\Service\Admin\SaveConfirmation;
 use BackOfficeDefaultTwigBundle\Service\Bundle\BundleCore;
 use BackOfficeDefaultTwigBundle\Service\File\ProductVideoPresenter;
+use BackOfficeDefaultTwigBundle\Service\I18n\EditLocaleResolver;
 use BackOfficeDefaultTwigBundle\Service\Product\CombinationIdentifierNotices;
 use BackOfficeDefaultTwigBundle\Service\Product\CombinationPositionMover;
 use BackOfficeDefaultTwigBundle\Service\Product\CombinationsTabContextBuilder;
@@ -31,6 +34,7 @@ use BackOfficeDefaultTwigBundle\Service\Product\UnknownUnitCodeException;
 use BackOfficeDefaultTwigBundle\Service\Purchasing\MarginScreens;
 use BackOfficeDefaultTwigBundle\Service\SaleUnit\RestrictedAdminGuard;
 use Propel\Runtime\ActiveQuery\Criteria;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\ParameterBag;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -133,17 +137,21 @@ final class ProductAdvancedController
         private readonly ReferenceUnitPricePresenter $referenceUnitPricePresenter,
         private readonly ReferencePriceLineWriter $referencePriceLines,
         private readonly MarginScreens $margins,
+        private readonly AdminLogger $adminLogger,
+        private readonly EditLocaleResolver $editLocale,
+        private readonly LoggerInterface $logger,
+        private readonly SaveConfirmation $saveConfirmation,
     ) {
     }
 
     #[Route('/admin/product/{productId}/available-content/{folderId}.{_format}', name: 'admin.product.available-related-content', methods: ['GET'], requirements: ['productId' => '\d+', 'folderId' => '\d+'])]
-    public function availableRelatedContent(int $productId, int $folderId, string $_format): Response
+    public function availableRelatedContent(int $productId, int $folderId, string $_format, Request $request): Response
     {
         if ($denied = $this->access->check(self::RESOURCE, [], AccessManager::VIEW)) {
             return $denied;
         }
 
-        $locale = $this->defaultLocale();
+        $locale = $request->getLocale();
         $alreadyAssigned = \Thelia\Model\ProductAssociatedContentQuery::create()
             ->select('content_id')
             ->findByProductId($productId)
@@ -158,8 +166,7 @@ final class ProductAdvancedController
 
         $items = [];
         foreach ($query->find() as $content) {
-            $content->setLocale($locale);
-            $items[] = ['id' => (int) $content->getId(), 'title' => (string) $content->getTitle()];
+            $items[] = ['id' => (int) $content->getId(), 'title' => $this->lookupTitle(static fn (string $in): string => (string) $content->setLocale($in)->getTitle(), $locale, '#'.$content->getId())];
         }
 
         return $_format === 'json' ? new JsonResponse($items) : new Response('');
@@ -172,12 +179,8 @@ final class ProductAdvancedController
             return $denied;
         }
 
-        $locale = $this->defaultLocale();
+        $locale = $request->getLocale();
         $isBundlePicker = $request->query->getBoolean('bundle_component') && BundleCore::present();
-        if ($isBundlePicker) {
-            // The same language as the table of the components and the combinations of the picker.
-            $locale = $request->getLocale();
-        }
         $query = ProductQuery::create()
             ->useProductCategoryQuery()
             ->filterByCategoryId($categoryId)
@@ -198,8 +201,7 @@ final class ProductAdvancedController
 
         $items = [];
         foreach ($query->find() as $product) {
-            $product->setLocale($locale);
-            $items[] = ['id' => (int) $product->getId(), 'title' => (string) $product->getTitle(), 'ref' => (string) $product->getRef()];
+            $items[] = ['id' => (int) $product->getId(), 'title' => $this->lookupTitle(static fn (string $in): string => (string) $product->setLocale($in)->getTitle(), $locale, (string) $product->getRef()), 'ref' => (string) $product->getRef()];
         }
 
         return $_format === 'json' ? new JsonResponse($items) : new Response('');
@@ -613,7 +615,7 @@ final class ProductAdvancedController
 
         return new Response($this->twig->render(
             '@BackOfficeDefaultTwig/catalog/product/_attributes_tab.html.twig',
-            $this->attributesTabContext($product),
+            $this->attributesTabContext($product, $request),
         ));
     }
 
@@ -650,7 +652,9 @@ final class ProductAdvancedController
 
         $product = ProductQuery::create()->findPk($productId);
         if ($product !== null) {
-            $this->dispatchFeatureUpdates($product, $request, $events);
+            $waitingMessages = $this->saveConfirmation->waitingMessages();
+            $this->dispatchFeatureUpdates($product, $request, $events, $this->editLocale->resolveFromRequest($request)->getLocale() ?? $request->getLocale());
+            $this->saveConfirmation->confirm($waitingMessages);
         }
 
         return new RedirectResponse($this->urls->generate(self::EDIT_ROUTE, [
@@ -660,24 +664,23 @@ final class ProductAdvancedController
     }
 
     #[Route('/admin/product/{productId}/attribute-values/{attributeId}.{_format}', name: 'admin.product.attribute-values', methods: ['GET'], requirements: ['productId' => '\d+', 'attributeId' => '\d+'])]
-    public function attributeValues(int $productId, int $attributeId, string $_format): Response
+    public function attributeValues(int $productId, int $attributeId, string $_format, Request $request): Response
     {
         if ($denied = $this->access->check(self::RESOURCE, [], AccessManager::VIEW)) {
             return $denied;
         }
 
-        $locale = $this->defaultLocale();
+        $locale = $request->getLocale();
         $items = [];
         foreach (AttributeAvQuery::create()->filterByAttributeId($attributeId)->orderByPosition()->find() as $av) {
-            $av->setLocale($locale);
-            $items[] = ['id' => (int) $av->getId(), 'title' => (string) $av->getTitle()];
+            $items[] = ['id' => (int) $av->getId(), 'title' => $this->lookupTitle(static fn (string $in): string => (string) $av->setLocale($in)->getTitle(), $locale, '#'.$av->getId())];
         }
 
         return $_format === 'json' ? new JsonResponse($items) : new Response('');
     }
 
     #[Route('/admin/product/{productId}/add-attribute-value-to-combination/{attributeAvId}/{combination}.{_format}', name: 'admin.product.add-attribute-value-to-combination', methods: ['GET'], requirements: ['productId' => '\d+', 'attributeAvId' => '\d+'])]
-    public function addAttributeValueToCombination(int $productId, int $attributeAvId, string $combination, string $_format): Response
+    public function addAttributeValueToCombination(int $productId, int $attributeAvId, string $combination, string $_format, Request $request): Response
     {
         if ($denied = $this->access->check(self::RESOURCE, [], AccessManager::UPDATE)) {
             return $denied;
@@ -689,8 +692,7 @@ final class ProductAdvancedController
 
         $items = [];
         foreach (AttributeAvQuery::create()->filterById($combinationIds, Criteria::IN)->find() as $av) {
-            $av->setLocale($this->defaultLocale());
-            $items[] = ['id' => (int) $av->getId(), 'title' => (string) $av->getTitle()];
+            $items[] = ['id' => (int) $av->getId(), 'title' => $this->lookupTitle(static fn (string $in): string => (string) $av->setLocale($in)->getTitle(), $request->getLocale(), '#'.$av->getId())];
         }
 
         return $_format === 'json' ? new JsonResponse(['combination' => implode(',', $combinationIds), 'attributes' => $items]) : new Response('');
@@ -826,6 +828,8 @@ final class ProductAdvancedController
             return new RedirectResponse($this->urls->generate(self::EDIT_ROUTE, ['product_id' => $productId, 'current_tab' => 'pse']));
         }
 
+        $waitingMessages = $this->saveConfirmation->waitingMessages();
+
         // The grid saves in the currency it displays, and sends it in a hidden field.
         $currency = (int) $form->get('currency', 0);
         if ($currency <= 0) {
@@ -956,6 +960,12 @@ final class ProductAdvancedController
         $this->noticeUnpricedCombinations($request, $unpriced);
         $this->noticePricesBelowCost($request, $saved, $currency === $this->defaultCurrencyId());
         $this->noticeInvalidStockSettings($request, $invalidStockSettings);
+        $this->saveConfirmation->confirm($waitingMessages);
+
+        // Saving the product sheet leaves a line in the administration log; so does saving its grid.
+        if ([] !== $saved) {
+            $this->adminLogger->log(self::RESOURCE, AccessManager::UPDATE, \sprintf('Product %s (ID %d) combinations modified', (string) $product->getRef(), $productId), $productId);
+        }
 
         return new RedirectResponse($this->urls->generate(self::EDIT_ROUTE, ['product_id' => $productId, 'current_tab' => 'pse']));
     }
@@ -1424,6 +1434,23 @@ final class ProductAdvancedController
         return new JsonResponse($results);
     }
 
+    /**
+     * The title of a lookup row in the language of the interface, else in the default language of
+     * the shop, else the code of the row: never an empty option.
+     *
+     * @param \Closure(string): string $titleIn
+     */
+    private function lookupTitle(\Closure $titleIn, string $locale, string $code): string
+    {
+        $title = trim($titleIn($locale));
+        $default = $this->defaultLocale();
+        if ($title === '' && $default !== $locale) {
+            $title = trim($titleIn($default));
+        }
+
+        return $title !== '' ? $title : $code;
+    }
+
     private function defaultLocale(): string
     {
         $defaultLang = LangQuery::create()->findOneByByDefault(1);
@@ -1561,6 +1588,11 @@ final class ProductAdvancedController
 
     private function noticeGridPostedByPlace(Request $request): void
     {
+        $this->logger->warning(
+            'Combination grid refused: its fields are named by their place (quantity[]), the grid reads them by combination (quantity[12]).',
+            ['path' => $request->getPathInfo()],
+        );
+
         if (!$request->hasSession()) {
             return;
         }
@@ -1568,7 +1600,7 @@ final class ProductAdvancedController
         $session = $request->getSession();
         if ($session instanceof FlashBagAwareSessionInterface) {
             $session->getFlashBag()->add('danger', $this->translator->trans(
-                'Nothing was saved: this copy of the grid names its fields by their place (quantity[]), and the grid reads them by combination (quantity[12]).',
+                'Nothing was saved: the page is out of date. Reload it and enter your changes again.',
             ));
         }
     }
@@ -1641,9 +1673,12 @@ final class ProductAdvancedController
     /**
      * @return array<string, mixed>
      */
-    private function attributesTabContext(Product $product): array
+    private function attributesTabContext(Product $product, Request $request): array
     {
-        $locale = $this->defaultLocale();
+        // Names of templates, attributes and features follow the language of the interface; the free
+        // text values of the product are its content, they follow the language being edited.
+        $locale = $request->getLocale();
+        $editLocale = $this->editLocale->resolveFromRequest($request)->getLocale() ?? $locale;
         $templates = [];
         foreach (TemplateQuery::create()->orderById()->find() as $template) {
             \assert($template instanceof Template);
@@ -1661,7 +1696,7 @@ final class ProductAdvancedController
             'product_template_id' => $templateId,
             'product_templates' => $templates,
             'product_attribute_rows' => $this->attributeRowsForTemplate($templateId, $locale),
-            'product_feature_rows' => $this->featureRowsForProduct($product, $templateId, $locale),
+            'product_feature_rows' => $this->featureRowsForProduct($product, $templateId, $locale, $editLocale),
             'attributes_form_action' => $this->urls->generate('admin.products.update-attributes-and-features', ['productId' => (int) $product->getId()]),
             'set_template_action' => $this->urls->generate('admin.products.set-product-template', ['productId' => (int) $product->getId()]),
         ];
@@ -1722,7 +1757,7 @@ final class ProductAdvancedController
      *     free_text_value: string,
      * }>
      */
-    private function featureRowsForProduct(Product $product, int $templateId, string $locale): array
+    private function featureRowsForProduct(Product $product, int $templateId, string $locale, string $editLocale): array
     {
         if ($templateId <= 0) {
             return [];
@@ -1790,7 +1825,7 @@ final class ProductAdvancedController
             foreach ($featureProducts as $fp) {
                 if ($fp->getIsFreeText()) {
                     $av = $fp->getFeatureAv();
-                    $av?->setLocale($locale);
+                    $av?->setLocale($editLocale);
                     $freeTextValue = $av?->getTitle() ?? '';
                     continue;
                 }
@@ -1814,7 +1849,7 @@ final class ProductAdvancedController
         return $rows;
     }
 
-    private function dispatchFeatureUpdates(Product $product, Request $request, EventDispatcherInterface $events): void
+    private function dispatchFeatureUpdates(Product $product, Request $request, EventDispatcherInterface $events, string $editLocale): void
     {
         $productId = (int) $product->getId();
         $templateId = (int) ($product->getTemplateId() ?? 0);
@@ -1858,7 +1893,7 @@ final class ProductAdvancedController
             }
 
             $event = new FeatureProductUpdateEvent($productId, $featureId, $value, true);
-            $event->setLocale($this->defaultLocale());
+            $event->setLocale($editLocale);
             $events->dispatch($event, TheliaEvents::PRODUCT_FEATURE_UPDATE_VALUE);
             $updated[] = $featureId;
         }

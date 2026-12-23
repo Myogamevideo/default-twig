@@ -252,13 +252,13 @@ final class CategoryController
     }
 
     #[Route('/tree', name: 'tree', methods: ['GET'])]
-    public function tree(): Response
+    public function tree(Request $request): Response
     {
         if ($denied = $this->access->check(self::RESOURCE, [], AccessManager::VIEW)) {
             return $denied;
         }
 
-        $locale = $this->defaultLocale();
+        $locale = $request->getLocale();
 
         return new Response($this->twig->render('@BackOfficeDefaultTwig/catalog/category/tree.html.twig', [
             'tree' => $this->buildTree(0, $locale),
@@ -267,13 +267,13 @@ final class CategoryController
     }
 
     #[Route('/tree-data', name: 'tree-data', methods: ['GET'])]
-    public function treeData(): JsonResponse
+    public function treeData(Request $request): JsonResponse
     {
         if ($this->access->check(self::RESOURCE, [], AccessManager::VIEW) !== null) {
             return new JsonResponse(['error' => 'forbidden'], Response::HTTP_FORBIDDEN);
         }
 
-        return new JsonResponse($this->buildTree(0, $this->defaultLocale()));
+        return new JsonResponse($this->buildTree(0, $request->getLocale()));
     }
 
     #[Route('/move', name: 'move', methods: ['POST'])]
@@ -286,7 +286,7 @@ final class CategoryController
         try {
             $this->tokens->checkToken((string) $request->request->get('_token', ''));
         } catch (\Throwable) {
-            return new JsonResponse(['error' => 'invalid token'], Response::HTTP_BAD_REQUEST);
+            return new JsonResponse(['error' => $this->translator->trans('The security token has expired. Reload the page and try again.')], Response::HTTP_BAD_REQUEST);
         }
 
         $categoryId = (int) $request->request->get('category_id', 0);
@@ -295,11 +295,11 @@ final class CategoryController
 
         $category = CategoryQuery::create()->findPk($categoryId);
         if ($category === null) {
-            return new JsonResponse(['error' => 'category not found'], Response::HTTP_NOT_FOUND);
+            return new JsonResponse(['error' => $this->translator->trans('The category was not found.')], Response::HTTP_NOT_FOUND);
         }
 
         if ($newParent === $categoryId) {
-            return new JsonResponse(['error' => 'cannot make a category its own parent'], Response::HTTP_BAD_REQUEST);
+            return new JsonResponse(['error' => $this->translator->trans('A category cannot be its own parent.')], Response::HTTP_BAD_REQUEST);
         }
 
         $ancestorId = $newParent;
@@ -310,19 +310,25 @@ final class CategoryController
                 break;
             }
             if ((int) $ancestor->getId() === $categoryId) {
-                return new JsonResponse(['error' => 'cannot move a category into one of its descendants'], Response::HTTP_BAD_REQUEST);
+                return new JsonResponse(['error' => $this->translator->trans('A category cannot be moved into one of its own subcategories.')], Response::HTTP_BAD_REQUEST);
             }
             $ancestorId = (int) $ancestor->getParent();
             ++$depth;
         }
 
-        $category->setParent($newParent)->save();
+        $changesParent = (int) $category->getParent() !== $newParent;
+        $category->setParent($newParent);
+        if ($changesParent) {
+            // The position it had under its old parent means nothing under the new one: it goes to the end.
+            $category->setPosition($category->getNextPosition());
+        }
+        $category->save();
 
         if ($position > 0) {
             $category->changeAbsolutePosition($position);
         }
 
-        return new JsonResponse(['ok' => true, 'category_id' => $categoryId, 'parent_id' => $newParent, 'position' => $position]);
+        return new JsonResponse(['ok' => true, 'category_id' => $categoryId, 'parent_id' => $newParent, 'position' => (int) $category->getPosition()]);
     }
 
     #[Route('/delete', name: 'delete', methods: ['POST'])]
@@ -554,9 +560,15 @@ final class CategoryController
         $tree = [];
         foreach ($items as $category) {
             $category->setLocale($locale);
+            $title = (string) $category->getTitle();
+            if ($title === '') {
+                // No title in this language: the one of the shop, then the id, never an empty link.
+                $title = (string) $category->setLocale($this->defaultLocale())->getTitle();
+                $category->setLocale($locale);
+            }
             $tree[] = [
                 'id' => (int) $category->getId(),
-                'title' => (string) $category->getTitle(),
+                'title' => $title !== '' ? $title : '#'.$category->getId(),
                 'visible' => (bool) $category->getVisible(),
                 'position' => (int) $category->getPosition(),
                 'children' => $this->buildTree((int) $category->getId(), $locale),

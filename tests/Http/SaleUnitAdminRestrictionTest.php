@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace BackOfficeDefaultTwigBundle\Tests\Http;
 
 use BackOfficeDefaultTwigBundle\Twig\SidebarCountersExtension;
+use Propel\Runtime\ActiveQuery\Criteria;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Thelia\Core\Event\Administrator\AdministratorSaleUnitsEvent;
 use Thelia\Core\Event\TheliaEvents;
@@ -25,14 +26,17 @@ use Thelia\Domain\SaleUnit\SaleUnitActivityChecker;
 use Thelia\Model\Admin;
 use Thelia\Model\AdminSaleUnitQuery;
 use Thelia\Model\ConfigQuery;
+use Thelia\Model\CountryQuery;
 use Thelia\Model\Customer;
 use Thelia\Model\Order;
+use Thelia\Model\OrderAddressQuery;
 use Thelia\Model\OrderHistoryQuery;
 use Thelia\Model\OrderPaymentTransactionQuery;
 use Thelia\Model\OrderQuery;
 use Thelia\Model\OrderReturn;
 use Thelia\Model\OrderReturnStatus;
 use Thelia\Model\OrderReturnStatusQuery;
+use Thelia\Model\OrderStatus;
 use Thelia\Model\OrderStatusQuery;
 use Thelia\Model\ProductSaleElementsQuery;
 use Thelia\Model\SaleUnit;
@@ -105,6 +109,53 @@ final class SaleUnitAdminRestrictionTest extends WebIntegrationTestCase
         $refs = $crawler->filter('[data-testid="bo-order-ref-link"]')->each(static fn ($link): string => trim($link->text()));
         self::assertContains($southOrder->getRef(), $refs, 'An administrator attached to no unit reaches every order.');
         self::assertContains($nationalOrder->getRef(), $refs);
+    }
+
+    public function testTheCountryFilterOffersALimitedAdministratorTheCountriesOfItsOrdersOnly(): void
+    {
+        [$northOrder, $southOrder] = $this->ordersOfTwoUnitsAndANationalOne();
+        $used = OrderAddressQuery::create()->select(['CountryId'])->distinct()->find()->getData();
+        $unused = CountryQuery::create()->filterById($used, Criteria::NOT_IN)->orderById()->limit(2)->find();
+        [$northCountry, $southCountry] = [(string) $unused[0]->getId(), (string) $unused[1]->getId()];
+        OrderAddressQuery::create()->findPk($northOrder->getDeliveryOrderAddressId())->setCountryId((int) $northCountry)->save();
+        OrderAddressQuery::create()->findPk($southOrder->getDeliveryOrderAddressId())->setCountryId((int) $southCountry)->save();
+
+        $this->actAs($this->limitedAdmin([$this->north]));
+        $countries = $this->client->request('GET', '/admin/orders')->filter('select[name="country_id"] option')->each(static fn ($option): string => (string) $option->attr('value'));
+        self::assertContains($northCountry, $countries);
+        self::assertNotContains($southCountry, $countries, 'An order of another unit is delivered there.');
+    }
+
+    /**
+     * What a customer spent in another unit shows nowhere in the customer list: neither the
+     * column, nor its filter, its sort and the bounds of its sliders.
+     */
+    public function testTheCustomerListCountsForALimitedAdministratorTheOrdersOfItsUnitsOnly(): void
+    {
+        $this->saleUnits();
+        [$small, $large] = [$this->factory->customer($this->factory->customerTitle()), $this->factory->customer($this->factory->customerTitle())];
+        $this->paidOrderOf($small, $this->north, '700');
+        $this->paidOrderOf($large, $this->north, '600');
+        $this->paidOrderOf($large, $this->south, '8000000');
+        $this->getService('cache.app')->clear();
+        $this->actAs($this->limitedAdmin([$this->north], [AdminResources::CUSTOMER => [AccessManager::VIEW]]));
+
+        $this->client->request('GET', '/admin/customers/filter-bounds');
+        self::assertResponseIsSuccessful();
+        $bounds = json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertLessThanOrEqual(1000, $bounds['total']['max'], 'The bounds come from its own unit.');
+        self::assertEquals(5, $bounds['orders']['max']);
+
+        $crawler = $this->client->request('GET', '/admin/customers?order=total_spent&direction=desc');
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString('8000', (string) preg_replace('/[\s\x{00A0}\x{202F},.]/u', '', $crawler->filter('table')->text()), 'Nor does the column hold the money of the other unit.');
+        $emails = $crawler->filter('table')->text();
+        self::assertLessThan(strpos($emails, (string) $large->getEmail()), strpos($emails, (string) $small->getEmail()), 'The sort follows the column.');
+
+        $listed = $this->client->request('GET', '/admin/customers?min_total=650')->filter('table')->text();
+        self::assertStringContainsString((string) $small->getEmail(), $listed);
+        self::assertStringNotContainsString((string) $large->getEmail(), $listed, 'So does the filter.');
+        $this->getService('cache.app')->clear();
     }
 
     /**
@@ -549,6 +600,13 @@ final class SaleUnitAdminRestrictionTest extends WebIntegrationTestCase
         $order->setSaleUnitId($saleUnit->getId())->save($this->getPropelConnection());
 
         return $order;
+    }
+
+    private function paidOrderOf(Customer $customer, SaleUnit $saleUnit, string $postage): void
+    {
+        $this->factory->order($customer, ['statusCode' => OrderStatus::CODE_PAID, 'postage' => $postage])
+            ->setSaleUnitId($saleUnit->getId())
+            ->save($this->getPropelConnection());
     }
 
     private function returnOf(Order $order): OrderReturn

@@ -23,6 +23,7 @@ use Symfony\Component\Routing\Exception\ExceptionInterface as RoutingException;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouterInterface;
+use Thelia\Core\HttpFoundation\RequestPath;
 
 /**
  * Keeps the actions of this theme that only answer a POST (toggles, deletions,
@@ -38,7 +39,6 @@ use Symfony\Component\Routing\RouterInterface;
 #[AsEventListener(event: KernelEvents::REQUEST, priority: 33)]
 final readonly class PostOnlyRouteListener
 {
-    private const ADMIN_PATH_PREFIX = '/admin';
     private const THEME_CONTROLLERS = 'BackOfficeDefaultTwigBundle\\Controller\\';
 
     public function __construct(
@@ -49,8 +49,16 @@ final readonly class PostOnlyRouteListener
 
     public function __invoke(RequestEvent $event): void
     {
+        // The error page of a failed POST is rendered by a GET sub-request on the
+        // same path: answering it 405 would hide the actual error. It names its
+        // controller, so it never reaches a route; a sub-request that would still be
+        // routed is checked like any other request.
+        if (!$event->isMainRequest() && $event->getRequest()->attributes->has('_controller')) {
+            return;
+        }
+
         $request = $event->getRequest();
-        if ($request->isMethod('POST') || !str_starts_with($request->getPathInfo(), self::ADMIN_PATH_PREFIX)) {
+        if ($request->isMethod('POST') || !RequestPath::isBackOffice($request)) {
             return;
         }
 

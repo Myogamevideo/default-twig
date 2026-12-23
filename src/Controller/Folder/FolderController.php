@@ -108,7 +108,7 @@ final class FolderController
         // With the publication of the core, a new folder starts as a draft: the online
         // checkbox is gone from the creation form.
         $form = $this->formFactory->createNamed('thelia_folder_creation', FolderType::class, [
-            'locale' => $request->getLocale(),
+            'locale' => $this->editLocale->resolveFromRequest($request)->getLocale() ?? $this->defaultLocale(),
             'visible' => true,
         ], ['include_visible' => !$this->publicationSupport->isAvailable()]);
 
@@ -149,7 +149,7 @@ final class FolderController
             'preview_url' => $folder->getUrl($locale),
             'preview_link' => $this->publicationPanels->previewLink($folder, $locale),
             'publication' => $this->publicationPanels->build($folder),
-            'children' => $this->childRows($folder, $locale),
+            'children' => $this->childRows($folder, $uiLocale),
             'publication_enabled' => $this->publicationSupport->isAvailable(),
             'publication_badge_variants' => PublicationStatePresenter::BADGE_VARIANTS,
             'form' => $this->buildUpdateForm($folder, $locale)->createView(),
@@ -342,6 +342,9 @@ final class FolderController
     private function buildListContext(int $parentId, ?Request $request = null): array
     {
         $locale = $this->defaultLocale();
+        // The rows are a list: they read in the language of the interface. The creation forms create in the edit language.
+        $listLocale = $request?->getLocale() ?? $locale;
+        $createLocale = null !== $request ? ($this->editLocale->resolveFromRequest($request)->getLocale() ?? $locale) : $locale;
         $publication = $this->publicationSupport->isAvailable();
         $listQuery = $request !== null
             ? FolderListQuery::fromRequest($request)
@@ -351,17 +354,17 @@ final class FolderController
         }
         $sort = $listQuery->sort;
         $rows = [];
-        foreach ($this->folderRepository->findChildrenSorted($parentId, $locale, $sort->field, $sort->direction, $listQuery->publicationState, $this->clock->now()) as $folder) {
-            $rows[] = $this->folderToRow($folder, $listQuery);
+        foreach ($this->folderRepository->findChildrenSorted($parentId, $listLocale, $sort->field, $sort->direction, $listQuery->publicationState, $this->clock->now()) as $folder) {
+            $rows[] = $this->folderToRow($folder, $listQuery, $listLocale);
         }
 
         $createForm = $this->formFactory->createNamed('thelia_folder_creation', FolderType::class, [
-            'locale' => $locale,
+            'locale' => $createLocale,
             'parent' => $parentId,
         ], ['include_visible' => !$publication]);
 
         $contentCreateForm = $this->formFactory->createNamed('thelia_content_creation', ContentType::class, [
-            'locale' => $locale,
+            'locale' => $createLocale,
             'default_folder' => $parentId,
             'visible' => true,
         ], ['include_visible' => !$publication]);
@@ -369,7 +372,7 @@ final class FolderController
         return [
             'rows' => $rows,
             'parent_id' => $parentId,
-            'breadcrumb_path' => $this->folderRepository->buildBreadcrumbPath($this->folderRepository->find($parentId, $locale), $locale),
+            'breadcrumb_path' => $this->folderRepository->buildBreadcrumbPath($this->folderRepository->find($parentId, $listLocale), $listLocale),
             'create_form' => $createForm->createView(),
             'content_create_form' => $contentCreateForm->createView(),
             'content_update_position_url' => $this->urls->generate('admin.content.update-position', ['folder_id' => $parentId]),
@@ -383,7 +386,7 @@ final class FolderController
             'publication_state' => $listQuery->publicationState?->value,
             'publication_state_choices' => $publication ? $this->publicationStateChoices() : [],
             'publication_badge_variants' => PublicationStatePresenter::BADGE_VARIANTS,
-        ] + $this->buildContentSection($parentId, $listQuery, $locale);
+        ] + $this->buildContentSection($parentId, $listQuery, $listLocale);
     }
 
     /**
@@ -416,7 +419,7 @@ final class FolderController
 
         $rows = [];
         foreach ($this->contentRepository->findInFolderPage($folderId, $locale, ($page - 1) * self::CONTENT_PAGE_SIZE, self::CONTENT_PAGE_SIZE, $listQuery->publicationState, $now) as $content) {
-            $rows[] = $this->contentToRow($content, $folderId, $listQuery);
+            $rows[] = $this->contentToRow($content, $folderId, $listQuery, $locale);
         }
 
         return ['content_rows' => $rows, 'content_total' => $total, 'content_pages' => $pages, 'content_current_page' => $page];
@@ -425,10 +428,10 @@ final class FolderController
     /**
      * @return array<string, mixed>
      */
-    private function contentToRow(Content $content, int $folderId, FolderListQuery $listQuery): array
+    private function contentToRow(Content $content, int $folderId, FolderListQuery $listQuery, string $locale): array
     {
         $id = (int) $content->getId();
-        $title = (string) $content->getTitle();
+        $title = $this->lookupTitle($content, $locale);
         $editUrl = $this->urls->generate('admin.content.update', ['content_id' => $id]);
 
         return $this->withPublicationBadge($content, [
@@ -477,15 +480,15 @@ final class FolderController
     /**
      * @return array<string, mixed>
      */
-    private function folderToRow(Folder $folder, FolderListQuery $listQuery): array
+    private function folderToRow(Folder $folder, FolderListQuery $listQuery, string $locale): array
     {
         $id = (int) $folder->getId();
+        $title = $this->lookupTitle($folder, $locale);
         $actions = [
             new RowAction(kind: 'edit', label: $this->translator->trans('Edit'), href: $this->urls->generate(self::EDIT_ROUTE, ['folder_id' => $id]), grantedAttribute: AccessManager::UPDATE, grantedSubject: self::RESOURCE),
-            new RowAction(kind: 'delete', label: $this->translator->trans('Delete'), modalTarget: '#folder-delete-modal', grantedAttribute: AccessManager::DELETE, grantedSubject: self::RESOURCE, dataAttributes: ['folder-id' => $id, 'folder-label' => (string) $folder->getTitle()]),
+            new RowAction(kind: 'delete', label: $this->translator->trans('Delete'), modalTarget: '#folder-delete-modal', grantedAttribute: AccessManager::DELETE, grantedSubject: self::RESOURCE, dataAttributes: ['folder-id' => $id, 'folder-label' => $title]),
         ];
 
-        $title = (string) $folder->getTitle();
         $browseUrl = $this->urls->generate(self::LIST_ROUTE, ['folder_id' => $id]);
 
         return $this->withPublicationBadge($folder, [
@@ -517,7 +520,7 @@ final class FolderController
         foreach ($this->folderRepository->findChildrenSorted((int) $folder->getId(), $locale, 'position', 'asc') as $child) {
             $rows[] = $this->withPublicationBadge($child, [
                 'id' => (int) $child->getId(),
-                'title' => (string) $child->getTitle(),
+                'title' => $this->lookupTitle($child, $locale),
                 'visible' => (bool) $child->getVisible(),
                 'position' => (int) $child->getPosition(),
                 'edit_url' => $this->urls->generate(self::EDIT_ROUTE, ['folder_id' => (int) $child->getId()]),
@@ -570,6 +573,22 @@ final class FolderController
             $this->stringOrNull($data['meta_description'] ?? null),
             $this->stringOrNull($data['meta_keywords'] ?? null),
         );
+    }
+
+    /**
+     * The title of a row in the language asked for, else in the default language of the shop,
+     * else its id: never an empty link.
+     */
+    private function lookupTitle(Content|Folder $model, string $locale): string
+    {
+        $title = trim((string) $model->setLocale($locale)->getTitle());
+        $default = $this->defaultLocale();
+        if ($title === '' && $default !== $locale) {
+            $title = trim((string) $model->setLocale($default)->getTitle());
+            $model->setLocale($locale);
+        }
+
+        return $title !== '' ? $title : '#'.$model->getId();
     }
 
     private function defaultLocale(): string

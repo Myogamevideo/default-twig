@@ -38,7 +38,8 @@
             {% endblock %}
         {% endembed %}
 
-        <form method="get" action="{{ path('admin.customers') }}" class="bo-customer-filters" data-testid="customer-search-form">
+        <form method="get" action="{{ path('admin.customers') }}" class="bo-customer-filters" data-testid="customer-search-form"
+              data-controller="bo-lazy-bounds" data-bo-lazy-bounds-url-value="{{ filters.bounds_url }}">
             <div class="row g-2 align-items-end">
                 <div class="col-md-9">
                     <label class="form-label" for="customer-search-q">{{ 'Search'|trans }}</label>
@@ -151,13 +152,14 @@
                         </fieldset>
                     </div>
 
+{% if order_columns %}
                     <div class="col-md-6 col-lg-4">
                         <fieldset>
                             <legend class="form-label">{{ 'Total spent'|trans }}</legend>
                             <div class="bo-range-slider" data-controller="bo-range-slider"
-                                 data-bo-range-slider-min-value="{{ filters.total_slider.min }}"
-                                 data-bo-range-slider-max-value="{{ filters.total_slider.max }}"
-                                 data-bo-range-slider-step-value="{{ filters.total_slider.step }}">
+                                 data-bo-range-slider-min-value="0" data-bo-range-slider-max-value="100"
+                                 data-bo-range-slider-pending-value="true"
+                                 data-bo-lazy-bounds-target="slider" data-bounds="total">
                                 <div class="bo-range-slider__rail">
                                     <div class="bo-range-slider__track">
                                         <div class="bo-range-slider__fill" data-bo-range-slider-target="fill"></div>
@@ -165,16 +167,12 @@
                                     <input type="range" class="bo-range-slider__handle"
                                            data-bo-range-slider-target="minRange"
                                            data-action="input->bo-range-slider#onMinRange"
-                                           min="{{ filters.total_slider.min }}" max="{{ filters.total_slider.max }}"
-                                           step="{{ filters.total_slider.step }}"
-                                           value="{{ filters.total_slider.min }}"
+                                           min="0" max="100" value="0" disabled
                                            aria-label="{{ 'Min'|trans }}">
                                     <input type="range" class="bo-range-slider__handle"
                                            data-bo-range-slider-target="maxRange"
                                            data-action="input->bo-range-slider#onMaxRange"
-                                           min="{{ filters.total_slider.min }}" max="{{ filters.total_slider.max }}"
-                                           step="{{ filters.total_slider.step }}"
-                                           value="{{ filters.total_slider.max }}"
+                                           min="0" max="100" value="100" disabled
                                            aria-label="{{ 'Max'|trans }}">
                                 </div>
                                 <div class="row g-1 mt-1">
@@ -209,9 +207,9 @@
                         <fieldset>
                             <legend class="form-label">{{ 'Number of orders'|trans }}</legend>
                             <div class="bo-range-slider" data-controller="bo-range-slider"
-                                 data-bo-range-slider-min-value="{{ filters.orders_slider.min }}"
-                                 data-bo-range-slider-max-value="{{ filters.orders_slider.max }}"
-                                 data-bo-range-slider-step-value="{{ filters.orders_slider.step }}">
+                                 data-bo-range-slider-min-value="0" data-bo-range-slider-max-value="100"
+                                 data-bo-range-slider-pending-value="true"
+                                 data-bo-lazy-bounds-target="slider" data-bounds="orders">
                                 <div class="bo-range-slider__rail">
                                     <div class="bo-range-slider__track">
                                         <div class="bo-range-slider__fill" data-bo-range-slider-target="fill"></div>
@@ -219,16 +217,12 @@
                                     <input type="range" class="bo-range-slider__handle"
                                            data-bo-range-slider-target="minRange"
                                            data-action="input->bo-range-slider#onMinRange"
-                                           min="{{ filters.orders_slider.min }}" max="{{ filters.orders_slider.max }}"
-                                           step="{{ filters.orders_slider.step }}"
-                                           value="{{ filters.orders_slider.min }}"
+                                           min="0" max="100" value="0" disabled
                                            aria-label="{{ 'Min'|trans }}">
                                     <input type="range" class="bo-range-slider__handle"
                                            data-bo-range-slider-target="maxRange"
                                            data-action="input->bo-range-slider#onMaxRange"
-                                           min="{{ filters.orders_slider.min }}" max="{{ filters.orders_slider.max }}"
-                                           step="{{ filters.orders_slider.step }}"
-                                           value="{{ filters.orders_slider.max }}"
+                                           min="0" max="100" value="100" disabled
                                            aria-label="{{ 'Max'|trans }}">
                                 </div>
                                 <div class="row g-1 mt-1">
@@ -252,6 +246,7 @@
                             </div>
                         </fieldset>
                     </div>
+{% endif %}
 
                     <div class="col-md-6 col-lg-4">
                         <fieldset>
@@ -382,6 +377,25 @@
                         </div>
                     {% endif %}
 
+                    {% if filters.sales_rep_options %}
+                        <div class="col-md-6 col-lg-4">
+                            <fieldset>
+                                <legend class="form-label">{{ 'Sales rep'|trans }}</legend>
+                                <div class="d-flex flex-wrap gap-2" data-testid="customer-filter-sales-reps">
+                                    {% for option in filters.sales_rep_options %}
+                                        {% set checked = option.id in filters.selected_sales_rep_ids %}
+                                        <label class="bo-customer-filters__pill" data-checked="{{ checked ? 'true' : 'false' }}">
+                                            <input type="checkbox" class="visually-hidden" name="sales_rep_ids[]"
+                                                   value="{{ option.id }}" {{ checked ? 'checked' : '' }}
+                                                   data-testid="customer-filter-sales-rep-{{ option.id }}">
+                                            {{ option.title }}
+                                        </label>
+                                    {% endfor %}
+                                </div>
+                            </fieldset>
+                        </div>
+                    {% endif %}
+
                     <div class="col-md-6 col-lg-4">
                         <fieldset>
                             <legend class="form-label">{{ 'Customer group'|trans }}</legend>
@@ -449,9 +463,12 @@
                     column_html('phone_html', 'Phone'|trans, visibleFrom: 'xl'),
                     column_html('group_html', 'Group'|trans, 'start', 'group', visibleFrom: 'lg'),
                     ...(company_column ? [column_html('company_html', 'Company'|trans, 'start', visibleFrom: 'xl')] : []),
-                    column_html('orders_html', 'Orders'|trans, 'center', visibleFrom: 'lg'),
-                    column_html('total_spent_html', 'Total spent'|trans, 'end', 'total_spent'),
-                    column_html('last_order_html', 'Last order'|trans, 'start', visibleFrom: 'xl'),
+                    ...(sales_rep_column ? [column_html('sales_rep_html', 'Sales rep'|trans, 'start', visibleFrom: 'xl')] : []),
+                    ...(order_columns ? [
+                        column_html('orders_html', 'Orders'|trans, 'center', visibleFrom: 'lg'),
+                        column_html('total_spent_html', 'Total spent'|trans, 'end', 'total_spent'),
+                        column_html('last_order_html', 'Last order'|trans, 'start', visibleFrom: 'xl'),
+                    ] : []),
                     column_html('created_html', 'Registered on'|trans, 'start', 'created_at', visibleFrom: 'lg'),
                     column_html('tags_html', 'Tags'|trans, 'start', visibleFrom: 'xxl'),
                     column_html('guest_html', 'Account'|trans, 'center'),

@@ -19,6 +19,7 @@ use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFormErrorRenderer;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFormValidator;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminLogger;
+use BackOfficeDefaultTwigBundle\Service\Configuration\OneStopShopContext;
 use BackOfficeDefaultTwigBundle\Service\Configuration\VisitorCountryContext;
 use BackOfficeDefaultTwigBundle\Service\Dashboard\DashboardStatsProvider;
 use BackOfficeDefaultTwigBundle\Service\I18n\CountryStateProvider;
@@ -43,6 +44,8 @@ use Thelia\Domain\Localization\VisitorCountry\VisitorCountrySettings;
 use Thelia\Domain\Media\Video\VideoProviderResolver;
 use Thelia\Domain\Pricing\PriceVisibility\PriceDisplayMode;
 use Thelia\Domain\Taxation\Enum\VatExemptionMode;
+use Thelia\Domain\Taxation\Enum\VatRegime;
+use Thelia\Domain\Taxation\OneStopShop\OneStopShopThreshold;
 use Thelia\Model\ConfigQuery;
 use Twig\Environment;
 
@@ -223,6 +226,11 @@ final class ConfigStoreController
             'video_providers' => (string) ConfigQuery::read(VideoProviderResolver::PROVIDERS_VARIABLE, VideoProviderResolver::DEFAULT_PROVIDERS),
         ];
 
+        if (OneStopShopContext::coreHasOneStopShop()) {
+            $data[VatRegime::CONFIG_KEY] = VatRegime::fromShopConfiguration()->value;
+            $data[OneStopShopThreshold::CONFIG_KEY] = OneStopShopThreshold::configuredCents() / 100;
+        }
+
         if (VisitorCountryContext::coreHasVisitorCountry()) {
             $settings = new VisitorCountrySettings();
 
@@ -242,11 +250,7 @@ final class ConfigStoreController
     {
         $choices = [];
 
-        foreach ($this->countryStates->countries($locale) as $country) {
-            if ($country['title'] === '') {
-                continue;
-            }
-
+        foreach ($this->countryStates->labelledCountries($locale) as $country) {
             $choices[$country['title']] = $country['id'];
         }
 

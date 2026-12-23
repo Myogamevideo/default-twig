@@ -338,6 +338,68 @@ final class CompanyBackOfficeTest extends WebIntegrationTestCase
         self::assertSame('approver', CompanyCustomerQuery::create()->filterByCustomerId($buyer->getId())->findOne()?->getCompanyRole()->getCode(), 'A limit over a period with no period is refused before anything changes.');
     }
 
+    public function testTheApprovalThresholdOfACompanyIsSavedAndEmptyingItRemovesIt(): void
+    {
+        $company = $this->company('Threshold Co');
+        $token = $this->sessionToken();
+        $saveUrl = self::LIST_URL.'/'.$company->getId().'/save';
+
+        $this->client->request('POST', $saveUrl, ['_token' => $token, 'name' => 'Threshold Co', 'approval_threshold' => '1 000,5']);
+        CompanyTableMap::clearInstancePool();
+        self::assertSame(1000.5, (float) CompanyQuery::create()->findPk($company->getId())?->getApprovalThreshold(), 'The amount is written the way an administrator types it.');
+
+        $html = (string) $this->client->request('GET', self::LIST_URL.'/'.$company->getId())->html();
+        self::assertMatchesRegularExpression('/name="approval_threshold"[^>]*value="1000.5"/', $html, 'The sheet shows the threshold in its field.');
+
+        $this->client->request('POST', $saveUrl, ['_token' => $token, 'name' => 'Threshold Co', 'approval_threshold' => '-5']);
+        $this->client->followRedirect();
+        CompanyTableMap::clearInstancePool();
+        self::assertStringContainsString('zero or more', (string) $this->client->getResponse()->getContent());
+        self::assertSame(1000.5, (float) CompanyQuery::create()->findPk($company->getId())?->getApprovalThreshold(), 'A negative threshold is refused and the stored one stays.');
+
+        $this->client->request('POST', $saveUrl, ['_token' => $token, 'name' => 'Threshold Co', 'approval_threshold' => '']);
+        CompanyTableMap::clearInstancePool();
+        self::assertNull(CompanyQuery::create()->findPk($company->getId())?->getApprovalThreshold(), 'An empty field removes the threshold.');
+    }
+
+    public function testAmountsTypedWithANonBreakingSpaceAreRead(): void
+    {
+        $company = $this->company('Spaces Co');
+        $this->buyer($company, 'company_admin');
+        $buyer = $this->buyer($company, 'buyer');
+        $token = $this->sessionToken();
+
+        $this->client->request('POST', self::LIST_URL.'/'.$company->getId().'/save', ['_token' => $token, 'name' => 'Spaces Co', 'approval_threshold' => "1\u{00A0}000,5"]);
+        CompanyTableMap::clearInstancePool();
+        self::assertSame(1000.5, (float) CompanyQuery::create()->findPk($company->getId())?->getApprovalThreshold(), 'A no-break space is a thousands separator.');
+
+        $this->client->request('POST', self::LIST_URL.'/'.$company->getId().'/buyers/'.$buyer->getId().'/update', ['_token' => $token, 'role_code' => 'buyer', 'order_limit' => "2\u{202F}500,25", 'period_limit' => "12\u{00A0}000", 'period' => 'month']);
+        \Thelia\Model\Map\CompanyCustomerTableMap::clearInstancePool();
+        $link = CompanyCustomerQuery::create()->filterByCustomerId($buyer->getId())->findOne();
+        self::assertSame(2500.25, (float) $link?->getOrderLimit());
+        self::assertSame(12000.0, (float) $link->getPeriodLimit());
+    }
+
+    public function testTheBuyerScreenSetsWhetherEveryOrderWaitsForApproval(): void
+    {
+        $company = $this->company('Approval Co');
+        $this->buyer($company, 'company_admin');
+        $buyer = $this->buyer($company, 'buyer');
+        $token = $this->sessionToken();
+        $updateUrl = self::LIST_URL.'/'.$company->getId().'/buyers/'.$buyer->getId().'/update';
+
+        $this->client->request('POST', $updateUrl, ['_token' => $token, 'role_code' => 'buyer', 'approval_always' => '1']);
+        \Thelia\Model\Map\CompanyCustomerTableMap::clearInstancePool();
+        self::assertSame(1, (int) CompanyCustomerQuery::create()->filterByCustomerId($buyer->getId())->findOne()?->getApprovalAlways());
+
+        $html = (string) $this->client->request('GET', self::LIST_URL.'/'.$company->getId().'?tab=buyers')->html();
+        self::assertMatchesRegularExpression('/data-testid="company-buyer-approval-'.$buyer->getId().'"[^>]*checked/', $html, 'The buyers tab shows the box ticked.');
+
+        $this->client->request('POST', $updateUrl, ['_token' => $token, 'role_code' => 'buyer']);
+        \Thelia\Model\Map\CompanyCustomerTableMap::clearInstancePool();
+        self::assertSame(0, (int) CompanyCustomerQuery::create()->filterByCustomerId($buyer->getId())->findOne()?->getApprovalAlways(), 'An unticked box clears the flag.');
+    }
+
     public function testTheLastAdministratorCannotBeDetachedAndAnotherBuyerCan(): void
     {
         $company = $this->company('Detach Co');
@@ -471,6 +533,24 @@ final class CompanyBackOfficeTest extends WebIntegrationTestCase
         $crawler = $this->client->request('GET', '/admin/customer/update?customer_id='.$inside->getId());
         self::assertSame(200, $this->client->getResponse()->getStatusCode());
         self::assertCount(0, $crawler->filter('[data-testid="customer-company-section"]'), 'The sheet of a customer does not name the company either.');
+    }
+
+    public function testAnAdministratorWhoMayNotSeeTheOrdersSeesNoneOfTheOrdersOfTheCompany(): void
+    {
+        $company = $this->company('Closed Books Co');
+        $order = $this->order($company, $this->buyer($company, 'company_admin'));
+        $viewer = $this->factory->restrictedAdmin([AdminResources::COMPANY => [AccessManager::VIEW]]);
+        $viewer->eraseCredentials();
+        $this->injector->setAdmin($viewer);
+
+        $crawler = $this->client->request('GET', self::LIST_URL.'/'.$company->getId().'?tab=orders');
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertCount(0, $crawler->filter('[data-testid="company-order-'.$order->getId().'"]'));
+        self::assertCount(0, $crawler->filter('[data-testid="company-orders"], [data-testid="company-tab-orders"]'));
+        self::assertCount(1, $crawler->filter('[data-testid="company-infos"]'), 'The details of the company open instead.');
+
+        $crawler = $this->client->request('GET', self::LIST_URL);
+        self::assertStringNotContainsString('Orders', $crawler->filter('table thead')->text(), 'The list counts no order either.');
     }
 
     public function testAnAdministratorRestrictedToSaleUnitsDoesNotSeeTheOrdersOfTheCompany(): void

@@ -23,6 +23,7 @@ use BackOfficeDefaultTwigBundle\Service\Admin\AdminLogger;
 use BackOfficeDefaultTwigBundle\Service\Customer\VatVerificationAvailability;
 use BackOfficeDefaultTwigBundle\Service\I18n\CountryStateProvider;
 use BackOfficeDefaultTwigBundle\Service\I18n\StateChoiceProvider;
+use BackOfficeDefaultTwigBundle\Service\Sales\PortfolioAccess;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -67,6 +68,7 @@ final class AddressController
         private readonly StateChoiceProvider $stateChoices,
         private readonly CountryStateProvider $countryStates,
         private readonly VatVerificationAvailability $vatVerification,
+        private readonly PortfolioAccess $portfolio,
     ) {
     }
 
@@ -79,12 +81,15 @@ final class AddressController
 
         $addressId = (int) $request->query->get('address_id', 0);
         $address = AddressQuery::create()->findPk($addressId);
+        if (null !== $address) {
+            $this->portfolio->assertReaches((int) $address->getCustomerId());
+        }
 
         if ($address === null) {
             return new RedirectResponse($this->urls->generate('admin.customers'));
         }
 
-        $form = $this->buildUpdateForm($this->addressToFormData($address));
+        $form = $this->buildUpdateForm($request->getLocale(), $this->addressToFormData($address));
 
         return new Response($this->twig->render(self::EDIT_TEMPLATE, [
             'form' => $form->createView(),
@@ -100,8 +105,9 @@ final class AddressController
             return $denied;
         }
 
-        $form = $this->buildCreateForm();
+        $form = $this->buildCreateForm($request->getLocale());
         $customerId = (int) ($request->request->all(self::CREATE_FORM_NAME)['customer_id'] ?? 0);
+        $this->portfolio->assertReaches($customerId);
 
         try {
             $validated = $this->validator->validate($form);
@@ -146,8 +152,11 @@ final class AddressController
 
         $addressId = (int) ($request->request->all(self::UPDATE_FORM_NAME)['id'] ?? 0);
         $address = AddressQuery::create()->findPk($addressId);
+        if (null !== $address) {
+            $this->portfolio->assertReaches((int) $address->getCustomerId());
+        }
         $customerId = (int) $address?->getCustomerId();
-        $form = $this->buildUpdateForm(null);
+        $form = $this->buildUpdateForm($request->getLocale(), null);
 
         try {
             $validated = $this->validator->validate($form);
@@ -181,6 +190,9 @@ final class AddressController
     {
         $addressId = (int) $request->request->get('address_id', 0);
         $address = AddressQuery::create()->findPk($addressId);
+        if (null !== $address) {
+            $this->portfolio->assertReaches((int) $address->getCustomerId());
+        }
         $customerId = (int) $address?->getCustomerId();
 
         $response = $this->action->tokenAction(
@@ -192,6 +204,13 @@ final class AddressController
             actionLabel: 'Address deletion',
             successRoute: self::CUSTOMER_EDIT_ROUTE,
             successParameters: ['customer_id' => $customerId],
+            afterDispatch: function () use ($addressId): void {
+                // The core refuses to delete the default address by vetoing the delete, not by
+                // an exception: without this check the screen would reload as after a success.
+                if (null !== AddressQuery::create()->findPk($addressId)) {
+                    throw new \DomainException($this->translator->trans('The address was not deleted. The default address cannot be deleted: make another address the default one first.'));
+                }
+            },
         );
 
         return $response;
@@ -202,6 +221,9 @@ final class AddressController
     {
         $addressId = (int) $request->request->get('address_id', 0);
         $address = AddressQuery::create()->findPk($addressId);
+        if (null !== $address) {
+            $this->portfolio->assertReaches((int) $address->getCustomerId());
+        }
         $customerId = (int) $address?->getCustomerId();
 
         return $this->action->tokenAction(
@@ -216,18 +238,18 @@ final class AddressController
         );
     }
 
-    private function buildCreateForm(): FormInterface
+    private function buildCreateForm(string $locale): FormInterface
     {
-        return $this->formFactory->createNamed(self::CREATE_FORM_NAME, AddressType::class, null, array_merge($this->formOptions(), [
+        return $this->formFactory->createNamed(self::CREATE_FORM_NAME, AddressType::class, null, array_merge($this->formOptions($locale), [
         ]));
     }
 
     /**
      * @param array<string, mixed>|null $data
      */
-    private function buildUpdateForm(?array $data): FormInterface
+    private function buildUpdateForm(string $locale, ?array $data): FormInterface
     {
-        return $this->formFactory->createNamed(self::UPDATE_FORM_NAME, AddressType::class, $data, array_merge($this->formOptions(), [
+        return $this->formFactory->createNamed(self::UPDATE_FORM_NAME, AddressType::class, $data, array_merge($this->formOptions($locale), [
             'include_id' => true,
         ]));
     }
@@ -235,12 +257,12 @@ final class AddressController
     /**
      * @return array<string, mixed>
      */
-    private function formOptions(): array
+    private function formOptions(string $locale): array
     {
         return [
             'title_choices' => $this->titleService->getTitleAsFormChoices(),
-            'country_choices' => $this->countryChoices(),
-            'states' => $this->stateChoices->forLocale(),
+            'country_choices' => $this->countryChoices($locale),
+            'states' => $this->stateChoices->forLocale($locale),
         ];
     }
 
@@ -299,10 +321,10 @@ final class AddressController
     /**
      * @return array<string, int>
      */
-    private function countryChoices(): array
+    private function countryChoices(string $locale): array
     {
         $choices = [];
-        foreach ($this->countryStates->countries() as $country) {
+        foreach ($this->countryStates->labelledCountries($locale) as $country) {
             if ($country['title'] === '') {
                 continue;
             }

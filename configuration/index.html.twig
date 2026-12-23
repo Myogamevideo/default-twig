@@ -47,6 +47,7 @@
         title: 'Taxes and accounting'|trans,
         items: [
             { route: 'admin.configuration.taxes-rules.list', label: 'Tax rules'|trans, description: 'Choose which taxes apply to your products, country by country.'|trans, icon: 'bi-receipt', resource: 'admin.configuration.tax-rule' },
+            { route: 'admin.configuration.one-stop-shop.view', label: 'One-stop shop'|trans, description: 'Follow the yearly threshold of the sales to consumers of other member states, and get the VAT of a quarter by country.'|trans, icon: 'bi-globe-europe-africa', resource: 'admin.configuration.tax', enabled: one_stop_shop ?? false },
             { route: 'admin.accounting.edit', label: 'Accounting'|trans, description: 'Enter the accounts your invoices are booked on, for the accounting exports.'|trans, icon: 'bi-journal-text', resource: 'admin.configuration' },
         ],
     },
@@ -74,6 +75,7 @@
             { route: 'admin.checkout-step.list', label: 'Checkout steps'|trans, description: 'Choose the steps your customers go through to place an order, and their order.'|trans, icon: 'bi-signpost-split', resource: 'admin.configuration.checkout-step' },
             { route: 'admin.consent.default', label: 'Checkout consents'|trans, description: 'Add the boxes customers must tick before paying, such as accepting your terms of sale.'|trans, icon: 'bi-check2-square', resource: 'admin.configuration.consent' },
             { route: 'admin.gift-wrapping.default', label: 'Gift wrappings'|trans, description: 'Offer gift wrapping at checkout, free or paid.'|trans, icon: 'bi-gift', resource: 'admin.configuration.gift-wrapping' },
+            { route: 'admin.order-return-settings.default', label: 'Returns'|trans, description: 'Let customers ask for a return, and set the period, the orders, the stock handling and when an unanswered request expires.'|trans, icon: 'bi-box-arrow-in-left', resource: 'admin.configuration.order-return-reason' },
             { route: 'admin.order-return-reason.default', label: 'Return reasons'|trans, description: 'Choose the reasons customers can give when they ask to return an order.'|trans, icon: 'bi-arrow-return-left', resource: 'admin.configuration.order-return-reason', enabled: thelia_config('order_return_enabled', '0') == '1' },
         ],
     },
@@ -89,6 +91,7 @@
             { route: 'admin.configuration.tags.default', label: 'Customer tags'|trans, description: 'Mark customers with internal labels to sort them. Customers never see these labels.'|trans, icon: 'bi-tag', resource: 'admin.configuration.tag' },
             { route: 'admin.configuration.company-roles.list', label: 'Buyer roles'|trans, description: 'Define what each buyer of a business customer is allowed to do for the company.'|trans, icon: 'bi-person-badge', resource: 'admin.company' },
             { route: 'admin.trade_terms.list', label: 'Trade terms'|trans, description: 'Set the payment delay, credit limit and allowed payment and delivery modes of a group, a customer or a company.'|trans, icon: 'bi-file-earmark-text', resource: 'admin.customer.credit' },
+            { route: 'admin.configuration.impersonation-log.view', label: 'Impersonation log'|trans, description: 'See when an administrator acted on behalf of a customer, and the orders they placed.'|trans, icon: 'bi-person-lock', resource: 'admin.customer.impersonation.log' },
         ],
     },
     {
@@ -137,6 +140,7 @@
             { route: 'admin.hook', label: 'Hooks'|trans, description: 'List the places in the pages where modules can add their content.'|trans, icon: 'bi-plug', resource: 'admin.hook' },
             { route: 'admin.configuration.system-logs.default', label: 'System logs'|trans, description: 'Choose what your shop records in its technical logs, to track down a problem.'|trans, icon: 'bi-bug', resource: 'admin.configuration.system-logs' },
             { route: 'admin.configuration.system-information', label: 'System information'|trans, description: 'Check the versions of Thelia, PHP and the server, to give them to support.'|trans, icon: 'bi-info-circle', resource: 'admin.configuration.advanced' },
+            { route: 'admin.configuration.feature-flags.default', label: 'Feature flags'|trans, description: 'See which features delivered ahead of time are on, and switch on the ones you may.'|trans, icon: 'bi-toggles', resource: 'admin.configuration', enabled: feature_flags ?? false },
         ],
     },
 ] %}

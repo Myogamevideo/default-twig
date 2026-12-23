@@ -18,6 +18,7 @@ use BackOfficeDefaultTwigBundle\Repository\DataTransferRepository;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminFlash;
 use BackOfficeDefaultTwigBundle\Service\Admin\DataTransferFormOptions;
+use BackOfficeDefaultTwigBundle\Service\Admin\DataTransferPairs;
 use BackOfficeDefaultTwigBundle\Service\Admin\ImportAccess;
 use BackOfficeDefaultTwigBundle\Service\Admin\ImportLaunchAction;
 use BackOfficeDefaultTwigBundle\Service\Admin\ImportTemplateBuilder;
@@ -51,11 +52,12 @@ final readonly class ImportController
         private ImportLaunchAction $launchAction,
         private AdminFlash $flash,
         private ImportAccess $importAccess,
+        private DataTransferPairs $pairs,
     ) {
     }
 
     #[Route('/admin/import/{id}', name: 'import.view', methods: ['GET'], requirements: ['id' => '\d+'])]
-    public function view(int $id): Response
+    public function view(int $id, Request $request): Response
     {
         if ($denied = $this->access->check(AdminResources::IMPORT, [], AccessManager::VIEW)) {
             return $denied;
@@ -70,10 +72,12 @@ final readonly class ImportController
             return $denied;
         }
 
-        $import->setLocale($this->repository->defaultLocale());
+        $locale = $this->repository->displayLocale($request);
+        $this->repository->showIn($import, $locale);
 
         return new Response($this->twig->render('@BackOfficeDefaultTwig/import/edit.html.twig', [
             'import' => $import,
+            'source_export' => $this->pairs->exportOf($import, $locale),
             'import_id' => $id,
             'handler_available' => $import->isHandlerAvailable(),
             'languages' => $this->formOptions->languages(),
