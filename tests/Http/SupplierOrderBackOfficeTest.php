@@ -309,16 +309,17 @@ final class SupplierOrderBackOfficeTest extends WebIntegrationTestCase
         [$sentOnlyArticle, $sentOnlyProduct] = $this->article($supplier, 'ORDERED-B', price: '1');
         $this->sentOrder($supplier, [$sentOnlyArticle], 7.0);
         $sentOnlyTab = $this->client->request('GET', '/admin/products/'.$sentOnlyProduct->getId().'/suppliers');
-        // The fixture product also holds its default combination, which shows its own (empty) block.
         $sentOnlyBlock = $sentOnlyTab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"] [data-testid="product-combination-ordered"]', $sentOnlyArticle->getId()));
         self::assertCount(1, $sentOnlyBlock);
         self::assertSame('7', preg_replace('/\D.*$/s', '', trim($sentOnlyBlock->text())));
         self::assertCount(0, $sentOnlyTab->filter('[data-testid="product-combination-in-draft"]'));
 
-        // A product with no order and no draft: no draft badge.
-        [, $idleProduct] = $this->article($supplier, 'ORDERED-C', price: '1');
+        // A product with no order and no draft: neither the ordered quantity nor the draft badge.
+        [$idleArticle, $idleProduct] = $this->article($supplier, 'ORDERED-C', price: '1');
         $idleTab = $this->client->request('GET', '/admin/products/'.$idleProduct->getId().'/suppliers');
         self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertCount(1, $idleTab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"]', $idleArticle->getId())));
+        self::assertCount(0, $idleTab->filter('[data-testid="product-combination-ordered"]'));
         self::assertCount(0, $idleTab->filter('[data-testid="product-combination-in-draft"]'));
 
         foreach (['en_US' => '4 in draft', 'fr_FR' => '4 en brouillon'] as $locale => $badge) {

@@ -40,7 +40,7 @@
                                 <span class="text-muted fw-normal ms-2">{{ combination.ref }}</span>
                                 <span class="text-muted fw-normal ms-2">{{ 'Stock: %quantity%'|trans({'%quantity%': combination.quantity}) }}</span>
                                 {% set expected = expected_quantities[combination.id] ?? null %}
-                                {% if expected %}
+                                {% if expected and (expected.ordered > 0 or expected.in_draft > 0) %}
                                     <span class="text-muted fw-normal ms-2">{{ 'Ordered'|trans }}</span>
                                     <div class="fw-normal d-inline-flex align-items-center gap-2 ms-1" data-testid="product-combination-ordered">
                                         {% include '@BackOfficeDefaultTwig/purchasing/_ordered_quantity.html.twig' with {
