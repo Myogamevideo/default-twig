@@ -106,7 +106,7 @@
                                         {% if with_supplier and can_create %}<th scope="col" class="text-center" style="width: 2.5rem"><span class="visually-hidden">{{ 'Select'|trans }}</span></th>{% endif %}
                                         <th scope="col">{{ 'Article'|trans }}</th>
                                         <th scope="col" class="text-end">{{ 'Stock'|trans }}</th>
-                                        <th scope="col" class="text-end">{{ 'Expected'|trans }}</th>
+                                        <th scope="col" class="text-end">{{ 'Ordered'|trans }}</th>
                                         <th scope="col" class="text-end">{{ 'Sales per day'|trans }}</th>
                                         <th scope="col" class="text-end">{{ 'Lead time'|trans }}</th>
                                         <th scope="col" class="text-end" style="width: 9rem">{{ 'Quantity'|trans }}</th>
@@ -135,10 +135,11 @@
                                                 <div class="small text-body-secondary">{{ 'threshold %threshold%'|trans({'%threshold%': line.threshold|format_quantity(line.decimals, line.unit_code)}) }}</div>
                                             </td>
                                             <td class="text-end" dir="ltr" data-testid="replenishment-line-expected">
-                                                {{ line.expected|format_quantity(line.decimals, line.unit_code) }}
-                                                {% if line.in_draft > 0 %}
-                                                    <div><span class="badge text-bg-info" data-testid="replenishment-line-in-draft">{{ '%quantity% in draft'|trans({'%quantity%': line.in_draft|format_quantity(line.decimals, line.unit_code)}) }}</span></div>
-                                                {% endif %}
+                                                {% include '@BackOfficeDefaultTwig/purchasing/_ordered_quantity.html.twig' with {
+                                                    ordered: line.expected|format_exact_quantity(line.decimals, line.unit_code),
+                                                    draft: line.in_draft > 0 ? line.in_draft|format_exact_quantity(line.decimals, line.unit_code) : null,
+                                                    testid: 'replenishment-line-in-draft'
+                                                } only %}
                                             </td>
                                             <td class="text-end" dir="ltr">
                                                 {{ line.per_day|format_number({fraction_digit: 2}) }}

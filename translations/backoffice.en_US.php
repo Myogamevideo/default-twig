@@ -1483,6 +1483,7 @@ return [
     'Price per unit of measure' => 'Price per unit of measure',
     '%price% incl. taxes' => '%price% incl. taxes',
     '%price% incl. taxes (sale price)' => '%price% incl. taxes (sale price)',
+    '%quantity% in draft' => '%quantity% in draft',
     'from %min%, by %step%' => 'from %min%, by %step%',
     'None of the changes of this combination were saved.' => 'None of the changes of this combination were saved.',
     '« %field% » must be greater than zero.' => '« %field% » must be greater than zero.',

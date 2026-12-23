@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace BackOfficeDefaultTwigBundle\Service\Purchasing;
 
+use BackOfficeDefaultTwigBundle\Repository\ReplenishmentRepository;
 use BackOfficeDefaultTwigBundle\Repository\SupplierOrderRepository;
 use BackOfficeDefaultTwigBundle\Service\Admin\AdminAccessChecker;
 use BackOfficeDefaultTwigBundle\UiComponents\DataTable\RowAction;
@@ -44,6 +45,8 @@ final readonly class SupplierOrderPresenter
         private UrlGeneratorInterface $urls,
         private TranslatorInterface $translator,
         private AdminAccessChecker $access,
+        private ExpectedQuantityReader $expected,
+        private ReplenishmentRepository $replenishment,
     ) {
     }
 
@@ -82,6 +85,31 @@ final readonly class SupplierOrderPresenter
             'still_expected_label' => self::number($line['still_expected']),
             'expected_on_label' => $this->date($line['expected_on'], $locale),
         ], $lines);
+    }
+
+    /**
+     * What the open orders bring of each combination, as raw numbers: the Twig formats them.
+     *
+     * @param list<int> $combinationIds
+     *
+     * @return array<int, array{ordered: float, in_draft: float, decimals: int, unit_code: string|null}> by combination id
+     */
+    public function productQuantities(array $combinationIds, string $locale): array
+    {
+        $expected = $this->expected->forSaleElements($combinationIds);
+        $labels = $this->replenishment->labels($combinationIds, $locale);
+        $quantities = [];
+
+        foreach ($expected as $id => $quantity) {
+            $quantities[$id] = [
+                'ordered' => $quantity->ordered(),
+                'in_draft' => $quantity->inDraft,
+                'decimals' => $labels[$id]['quantity_decimals'] ?? 0,
+                'unit_code' => $labels[$id]['unit_code'] ?? null,
+            ];
+        }
+
+        return $quantities;
     }
 
     /**

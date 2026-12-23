@@ -297,6 +297,77 @@ final class SupplierOrderBackOfficeTest extends WebIntegrationTestCase
         self::assertCount(0, $this->client->request('GET', '/admin/products/'.$product->getId().'/suppliers')->filter('[data-testid="product-supplier-orders"]'));
     }
 
+    public function testTheProductSheetShowsTheOrderedQuantityAndTheDraftOfEachCombination(): void
+    {
+        $supplier = $this->supplier('Ordered sheet');
+        [$article, $product] = $this->article($supplier, 'ORDERED-A', price: '1');
+        $this->sentOrder($supplier, [$article], 10.0);
+        $this->draft($supplier, [$article], 4.0);
+        $url = '/admin/products/'.$product->getId().'/suppliers';
+
+        // A product whose only order is sent: the quantity shows, the draft badge does not.
+        [$sentOnlyArticle, $sentOnlyProduct] = $this->article($supplier, 'ORDERED-B', price: '1');
+        $this->sentOrder($supplier, [$sentOnlyArticle], 7.0);
+        $sentOnlyTab = $this->client->request('GET', '/admin/products/'.$sentOnlyProduct->getId().'/suppliers');
+        $sentOnlyBlock = $sentOnlyTab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"] [data-testid="product-combination-ordered"]', $sentOnlyArticle->getId()));
+        self::assertCount(1, $sentOnlyBlock);
+        self::assertSame('7', preg_replace('/\D.*$/s', '', trim($sentOnlyBlock->text())));
+        self::assertCount(0, $sentOnlyTab->filter('[data-testid="product-combination-in-draft"]'));
+
+        // A product with no order and no draft: neither the ordered quantity nor the draft badge.
+        [$idleArticle, $idleProduct] = $this->article($supplier, 'ORDERED-C', price: '1');
+        $idleTab = $this->client->request('GET', '/admin/products/'.$idleProduct->getId().'/suppliers');
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        self::assertCount(1, $idleTab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"]', $idleArticle->getId())));
+        self::assertCount(0, $idleTab->filter('[data-testid="product-combination-ordered"]'));
+        self::assertCount(0, $idleTab->filter('[data-testid="product-combination-in-draft"]'));
+
+        foreach (['en_US' => '4 in draft', 'fr_FR' => '4 en brouillon'] as $locale => $badge) {
+            $tab = $this->client->request('GET', $url.'?lang='.$locale);
+            self::assertSame(200, $this->client->getResponse()->getStatusCode(), $locale);
+            $ordered = $tab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"] [data-testid="product-combination-ordered"]', $article->getId()));
+            self::assertCount(1, $ordered, $locale.': one block for the combination');
+            self::assertSame('10', preg_replace('/\D.*$/s', '', trim($ordered->text())), $locale.': ordered without the draft');
+            self::assertStringContainsString($badge, $tab->filter('[data-testid="product-combination-in-draft"]')->text(), $locale);
+            if ($locale === 'fr_FR') {
+                self::assertStringContainsString('Commandé', (string) $tab->html(), $locale.': the header is translated');
+                self::assertStringNotContainsString('>Ordered<', (string) $tab->html(), $locale.': no raw key');
+                self::assertStringNotContainsString('in draft', (string) $tab->html(), $locale.': the draft label is translated');
+            }
+            self::assertStringNotContainsString('%quantity%', (string) $tab->html(), $locale.': no raw key');
+
+            // The existing block is intact.
+            $rows = $tab->filter('[data-testid="product-supplier-orders"] tbody tr');
+            self::assertCount(2, $rows, $locale);
+            self::assertSame('10', trim($rows->eq(0)->filter('td')->eq(3)->text()), $locale.': the sent order, still expected');
+            self::assertSame('4', trim($rows->eq(1)->filter('td')->eq(3)->text()), $locale.': the draft');
+            self::assertCount(1, $rows->eq(1)->filter('.badge'), $locale);
+        }
+
+        // Without the right on the supplier orders, nothing new shows.
+        $this->injector->setAdmin($this->restrictedAdmin([AdminResources::SUPPLIER => [AccessManager::VIEW]]));
+        $tab = $this->client->request('GET', $url);
+        self::assertCount(0, $tab->filter('[data-testid="product-combination-ordered"]'));
+        self::assertCount(0, $tab->filter('[data-testid="product-combination-in-draft"]'));
+    }
+
+    public function testTheProductSheetKeepsTheDecimalsOfTheOrderedAndDraftQuantities(): void
+    {
+        $supplier = $this->supplier('Decimal sheet');
+        [$article, $product] = $this->article($supplier, 'DECIMAL-A', price: '1');
+        $article->setQuantityDecimals(1)->save($this->getPropelConnection());
+        $this->sentOrder($supplier, [$article], 2.5);
+        $this->draft($supplier, [$article], 1.5);
+        $article->setQuantityDecimals(0)->save($this->getPropelConnection());
+
+        foreach (['en_US' => '2.5 1.5 in draft', 'fr_FR' => '2,5 1,5 en brouillon'] as $locale => $expected) {
+            $tab = $this->client->request('GET', '/admin/products/'.$product->getId().'/suppliers?lang='.$locale);
+            $block = $tab->filter(\sprintf('[data-testid="product-suppliers-combination-%d"] [data-testid="product-combination-ordered"]', $article->getId()));
+
+            self::assertSame($expected, trim($block->text()), $locale);
+        }
+    }
+
     public function testTheBoxAndTheValuePostedToWriteThePurchasePriceNeedTheRightOnPurchasePrices(): void
     {
         $supplier = $this->supplier('Priced');
